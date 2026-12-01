@@ -30,6 +30,8 @@ configure_file(src/version.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/generated/version.
 set(ENSGEN_SOURCES
   src/api.cpp
   src/config.cpp
+  src/expr.cpp
+  src/model.cpp
 )
 
 function(ensgen_warnings target)

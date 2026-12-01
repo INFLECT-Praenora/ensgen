@@ -13,7 +13,7 @@ changes as we learn what works.
 | Milestone | Content | State |
 | --- | --- | --- |
 | M0 | Project skeleton, CI, configuration store, C API stubs | done |
-| M1 | Expression compiler and model data structure | not started |
+| M1 | Expression compiler and model data structure | done |
 | M2 | Process-library parser | not started |
 | M3 | ODE engine (CVODE), Antimony export | not started |
 | M4 | Data store and fitness | not started |
@@ -25,6 +25,18 @@ changes as we learn what works.
 | M10 | Integration release and WebAssembly build | not started |
 
 API functions of later milestones exist already and return `ENS_ERR_STATE` with a message naming the milestone.
+
+## Performance baseline (M1)
+
+`bench_rates` times one evaluation of every reaction rate, which the ODE right-hand side does on each call. The
+spec names R2 ("~8-species model from the existing evolver's benchmark") for this, but that model isn't defined
+yet, so the benchmark uses BIOMD0000000427 (21 species, 22 reactions, 258 bytecode instructions) instead.
+
+| Date | Machine | Build | All 22 rates | Per reaction |
+| --- | --- | --- | --- | --- |
+| 2026-11-30 | Intel Core i7-9700, Windows, MSVC 2022 | Release | 645 ns | 29 ns |
+
+Most of the time goes to `pow`: 427's Hill-type rate laws raise species to a parameter exponent.
 
 ## Build and test
 

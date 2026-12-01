@@ -10,7 +10,9 @@ FetchContent_MakeAvailable(doctest)
 add_executable(ensgen_tests
   test_main.cpp
   test_config.cpp
-  test_api.cpp)
+  test_api.cpp
+  test_expr.cpp
+  test_model.cpp)
 # doctest is a system include, so newer compilers' warnings about its own code don't fail -Werror / /WX builds.
 target_include_directories(ensgen_tests SYSTEM PRIVATE ${doctest_SOURCE_DIR}/doctest)
 target_include_directories(ensgen_tests PRIVATE
@@ -40,3 +42,10 @@ else()
 endif()
 ensgen_warnings(c_abi_check)
 add_test(NAME c_abi_check COMMAND c_abi_check)
+
+# M1 microbenchmark: rate evaluation of BIOMD0000000427. Prints timings; meaningful in an optimized build.
+add_executable(bench_rates bench_rates.cpp)
+target_include_directories(bench_rates PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(bench_rates PRIVATE ensgen_static)
+ensgen_warnings(bench_rates)
+add_test(NAME bench_rates COMMAND bench_rates)
