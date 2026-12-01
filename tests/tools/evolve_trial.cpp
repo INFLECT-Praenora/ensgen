@@ -6,7 +6,7 @@
 //     --seed-perturbed F   start from the true structure with every parameter multiplied by F (default: random init)
 //     --lm                 Levenberg-Marquardt after structural mutations
 //     --threshold X        fitness.threshold (default 1)
-//     --distance X         speciation.distance_threshold (default 0.3)
+//     --distance X         speciation.distance_threshold (default 0.7)
 //     --init-reactions N   init.reactions (default 6)
 //     --complexity X       fitness.complexity_weight (default 0)
 //     --generations N      run.max_generations (default 2000)

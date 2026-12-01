@@ -18,7 +18,7 @@ changes as we learn what works.
 | M3 | ODE engine (CVODE), Antimony export | done |
 | M4 | Data store and fitness | done |
 | M5 | Mutation operators and a single run | done |
-| M6 | Speciation, full run, optional Levenberg–Marquardt | implemented; acceptance not met (see below) |
+| M6 | Speciation, full run, optional Levenberg–Marquardt | implemented; true-structure criterion open (see below) |
 | M7 | Ensemble manager and threading | not started |
 | M8 | Streaming data and the two-threshold lifecycle | not started |
 | M9 | Test harness, reference problems, forecast evaluation | not started |
@@ -127,11 +127,15 @@ among niches in proportion to their mean 1/(1 + F); a niche that hasn't improved
 `speciation.stagnation_generations` gets no offspring unless it holds the run's best model; each niche keeps its
 best `selection.elites_per_niche` unchanged and the run's best model always survives. With `lm.enabled`, every
 offspring of a structural mutation gets up to `lm.max_iterations` Levenberg-Marquardt steps on its log parameters
-(finite-difference Jacobian of the residuals, within bounds, kept only if F improves).
+(finite-difference Jacobian of the residuals, within bounds, kept only if F improves). When a run converges, the
+member is the model below the threshold that selection prefers: with `fitness.complexity_weight` above 0, the
+simplest one that fits.
 
-The distance of spec section 7, |Sa △ Sb| / max(|Sa|, |Sb|), runs from 0 to 2 (2 when two models share no
-reaction), so the default threshold 0.3 is strict: one differing reaction in a 6-reaction model is already
-2/6 = 0.33. In the R1 runs below, the 100 models fell into about 50 to 70 niches.
+**Changed default: `speciation.distance_threshold` is 0.7, not the spec's 0.3.** The distance of spec section 7,
+|Sa △ Sb| / max(|Sa|, |Sb|), runs from 0 to 2 (2 when two models share no reaction), so at 0.3 one differing
+reaction in a 6-reaction model (2/6 = 0.33) already splits a niche. In R1 runs the 100 models then fell into
+50 to 70 niches, mostly of one model, and the elite of each took most of the population. R1 from random
+initialization converged in 13 of 20 runs at 0.3 and 19 of 20 at 0.7.
 
 ### M6 acceptance runs
 
@@ -141,27 +145,31 @@ Intel Core i7-9700. Results on 2026-11-30:
 
 | Experiment | Converged | True structure | True topology | Median generations | Median time |
 | --- | --- | --- | --- | --- | --- |
-| R1, random initialization | 13/20 | 0 | 0 | 416 | 8.1 s |
-| R1, random initialization, LM on | 20/20 | 0 | 2 | 44 | 6.6 s |
-| R3, true structure with parameters x3 | 10/10 | 8 | 10 | 2 | 0.06 s |
-| R3, true structure with parameters x3, LM on | 10/10 | 1 | 10 | 1 | 0.15 s |
+| R1, random initialization | 19/20 | 0 | 2 | 305 | 8.7 s |
+| R1, random initialization, LM on | 20/20 | 0 | 0 | 35 | 6.8 s |
+| R1, LM on, `init.reactions` 2, `fitness.threshold` 0.001 | 20/20 | 2 | 5 | 241 | 24.8 s |
+| R3, true structure with parameters x3 | 10/10 | 10 | 10 | 2 | 0.04 s |
+| R3, true structure with parameters x3, LM on | 10/10 | 1 | 10 | 1 | 0.22 s |
 
 "True structure" means the best model contains every reaction of the true model with the same template;
 "true topology", the same consumed and produced species with any template.
 
 Against the spec's M6 criteria:
 
-- **R1 from random initialization, at least 18 of 20 converge, true structure among them:** not met with the
-  default configuration (13/20); met for convergence with LM on (20/20). The true structure doesn't appear: with
-  sigma = 10% of each species' maximum, F < 1 accepts many other structures (reversible conversions,
-  Michaelis-Menten with a large Km, extra regulated reactions), and runs stop at the first one found.
+- **R1 from random initialization, at least 18 of 20 converge:** met (19/20 with the defaults, 20/20 with LM).
+- **...and the true structure appears among the converged members:** not met at `fitness.threshold` 1. With
+  sigma = 10% of each species' maximum and data without noise, F < 1 accepts any model within about 10% of the
+  data, and many structures get there before the true one: most often A -> B and A -> C in parallel, with a
+  regulator or a reversible step. Runs stop at the first. With a threshold of 0.001 the true structure appears in
+  2 of 20 members, the true topology in 5: even at 0.3% error, several structures built from these templates fit
+  R1's data (a Michaelis-Menten step with a large Km behaves like a first-order one). This is a question of what
+  the test should demand, not of the search: see the open questions.
 - **R2 within 20 s per member:** not run; R2 isn't defined yet.
 - **Niche counts and stagnation:** unit tests pass.
 - **LM on and off, R1 and R3 converge:** yes, with the numbers above (R3 from a perturbed true structure).
 
-Settings that helped in exploratory runs (10 runs each): `speciation.distance_threshold` 0.7 gave 9/10 for R1
-without LM; with a stricter `fitness.threshold` (0.01) and LM, all converged but the true structure still
-appeared at most once.
+Open questions for the spec: the noise level and threshold the R1 test should use; whether "true structure" means
+the same templates or the same topology; what R2 is.
 
 ## Performance baseline (M1)
 

@@ -23,7 +23,7 @@ struct RunSettings {
     int elites = 1;                    // selection.elites_per_niche
     double complexity_weight = 0;      // fitness.complexity_weight
     bool speciation = true;            // off: one niche, plain truncation selection (M5)
-    double distance_threshold = 0.3;   // speciation.distance_threshold
+    double distance_threshold = 0.7;   // speciation.distance_threshold (0 to 2)
     int stagnation_generations = 50;   // speciation.stagnation_generations
     bool lm = false;                   // lm.enabled
     int lm_iterations = 10;            // lm.max_iterations

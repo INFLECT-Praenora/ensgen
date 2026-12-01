@@ -274,8 +274,15 @@ RunResult run_single(const MutationContext& ctx, const FitnessData& data, const 
         if (on_generation) on_generation(GenerationInfo{gen, f[best], live, removed});
 
         if (f[best] < st.threshold || gen >= st.max_generations) {
-            res.best = pop[best];
-            res.fitness = f[best];
+            // Converged: of the models below the threshold, the member is the one selection prefers (lowest
+            // penalized score), so with a size penalty the simplest model that fits wins. Without a penalty
+            // that is the model with the lowest F.
+            size_t member = best;
+            if (f[best] < st.threshold)
+                for (size_t i = 0; i < n; ++i)
+                    if (f[i] < st.threshold && score[i] < score[member]) member = i;
+            res.best = pop[member];
+            res.fitness = f[member];
             res.generations = gen;
             res.converged = f[best] < st.threshold;
             return res;

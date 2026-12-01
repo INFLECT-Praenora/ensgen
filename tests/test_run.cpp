@@ -139,3 +139,40 @@ TEST_CASE("seed models must fit the handle") {
     MutationContext ctx(templates(), other, {"A_cell"}, 1e-3, 1e3, MutationSettings{});
     CHECK_THROWS_AS(prepare_seed(truth, ctx), std::invalid_argument);  // volume differs
 }
+
+TEST_CASE("on convergence, the member is the converged model selection prefers: with a size penalty, the simpler") {
+    Model truth = r1_truth();
+    FitnessData fd = prepare_fitness(r1_data(truth), 0.1);
+    auto comps = std::make_shared<const std::vector<Compartment>>(truth.compartments());
+    MutationContext ctx(templates(), comps, {"A_cell", "B_cell", "C_cell"}, 1e-3, 1e3, MutationSettings{});
+    // Simple: the true structure, parameters off by 10% (F about 0.3, 2 parameters).
+    Model simple = truth;
+    simple.param_values[0] *= 1.1;
+    simple = prepare_seed(simple, ctx);
+    // Larger: the true model plus a negligible degradation of C (F about 0, 3 parameters).
+    Model larger = truth;
+    const ProcessEntry* deg = templates().find("A_DEG");
+    REQUIRE(deg != nullptr);
+    int c = larger.find_species("C_cell");
+    larger.add_reaction("J3", "A_DEG", deg->rate, {c}, {{c, 1}}, {}, {{1e-6, 1e-6, 1e7}});
+    larger = prepare_seed(larger, ctx);
+    Integrator integ;
+    FitnessScratch scratch;
+    double fs = fitness(simple, fd, integ, settings().fitness, scratch);
+    double fl = fitness(larger, fd, integ, settings().fitness, scratch);
+    REQUIRE(fs < 1);
+    REQUIRE(fl < fs);
+
+    RunSettings s = settings();
+    s.population = 2;  // just the two seeds
+    Rng rng(1);
+    s.complexity_weight = 0;
+    RunResult r0 = run_single(ctx, fd, s, rng, integ, {simple, larger});
+    CHECK(r0.converged);
+    CHECK(r0.best.reactions.size() == 3);  // no penalty: lowest F
+    s.complexity_weight = 100;
+    RunResult r1 = run_single(ctx, fd, s, rng, integ, {simple, larger});
+    CHECK(r1.converged);
+    CHECK(r1.best.reactions.size() == 2);  // penalty: the simpler model that fits
+    CHECK(r1.fitness == doctest::Approx(fs));
+}

@@ -37,7 +37,7 @@ const std::vector<Expected> kSpecKeys = {
     {"fitness.complexity_weight", T::Double, 0, nullptr},
     {"selection.survival_fraction", T::Double, 0.3, nullptr},
     {"selection.elites_per_niche", T::Int, 1, nullptr},
-    {"speciation.distance_threshold", T::Double, 0.3, nullptr},
+    {"speciation.distance_threshold", T::Double, 0.7, nullptr},  // spec 0.3, raised in M6 (README)
     {"speciation.stagnation_generations", T::Int, 50, nullptr},
     {"mutate.structural.prob", T::Double, 0.1, nullptr},
     {"mutate.param.per_param_prob", T::Double, 0.3, nullptr},

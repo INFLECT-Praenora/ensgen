@@ -75,7 +75,9 @@ std::vector<KeyDef> make_table() {
         D("fitness.complexity_weight", 0.0, 0.0),
         D("selection.survival_fraction", 0.3, 0.0, true, 1.0),
         I("selection.elites_per_niche", 1, 0),
-        D("speciation.distance_threshold", 0.3, 0.0),
+        // Spec default 0.3, raised in M6: the distance runs from 0 to 2, and at 0.3 small models split into
+        // near-singleton niches (R1 from random init converged 13/20 at 0.3, 19/20 at 0.7).
+        D("speciation.distance_threshold", 0.7, 0.0, false, 2.0),
         I("speciation.stagnation_generations", 50, 1),
         Prob("mutate.structural.prob", 0.1),
         Prob("mutate.param.per_param_prob", 0.3),
