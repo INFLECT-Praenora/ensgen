@@ -2,6 +2,7 @@
 #include "ensgen.h"
 
 #include "config.hpp"
+#include "data.hpp"
 #include "library.hpp"
 #include "model.hpp"
 #include "version.hpp"
@@ -29,6 +30,8 @@ struct ens_handle {
     Config config;
     std::vector<ensgen::Compartment> compartments;
     ensgen::ProcessLibrary library;
+    ensgen::DataStore data;
+    std::vector<const char*> request_species;  // pointers into data.species(), for ens_get_data_request
 
     std::mutex error_mutex;
     std::unordered_map<std::thread::id, std::string> errors;  // last error per calling thread
@@ -231,8 +234,22 @@ int ens_add_compartment(ens_handle* h, const char* name, double volume) {
     });
 }
 
-int ens_set_observed_species(ens_handle* h, int, const char**) {
-    return not_yet(h, "ens_set_observed_species", "M4");
+int ens_set_observed_species(ens_handle* h, int n, const char** ids) {
+    const char* fn = "ens_set_observed_species";
+    return guarded(h, fn, [&]() -> int {
+        if (n < 1 || !ids) return fail(h, ENS_ERR_ARG, std::string(fn) + ": need n >= 1 species ids");
+        if (int rc = need_configuring(h, fn)) return rc;
+        std::vector<std::string> v;
+        for (int i = 0; i < n; ++i) {
+            if (!ids[i]) return fail(h, ENS_ERR_ARG, std::string(fn) + ": id " + std::to_string(i) + " is NULL");
+            v.emplace_back(ids[i]);
+        }
+        ensgen::Status st = h->data.set_species(v);
+        if (!st.ok()) return fail(h, st.code, std::string(fn) + ": " + st.message);
+        h->request_species.clear();
+        for (const auto& s2 : h->data.species()) h->request_species.push_back(s2.c_str());
+        return ENS_OK;
+    });
 }
 
 int ens_load_process_library(ens_handle* h, const char* path) {
@@ -255,9 +272,51 @@ int ens_load_process_library_string(ens_handle* h, const char* text) {
 
 int ens_add_seed_model(ens_handle* h, const char*) { return not_yet(h, "ens_add_seed_model", "M5"); }
 
-int ens_get_data_request(ens_handle* h, ens_data_request*) { return not_yet(h, "ens_get_data_request", "M4"); }
+int ens_get_data_request(ens_handle* h, ens_data_request* out) {
+    const char* fn = "ens_get_data_request";
+    return guarded(h, fn, [&]() -> int {
+        if (!out) return fail(h, ENS_ERR_ARG, std::string(fn) + ": output pointer is NULL");
+        // v1 echoes the configuration (spec section 8).
+        Value v;
+        ens_data_request r{};
+        r.n_species = static_cast<int>(h->request_species.size());
+        r.species = h->request_species.empty() ? nullptr : h->request_species.data();
+        h->config.get("data.t_start", KeyType::Double, v);
+        r.t_start = std::get<double>(v);
+        h->config.get("data.t_end", KeyType::Double, v);
+        r.t_end = std::get<double>(v);
+        h->config.get("data.n_points", KeyType::Int, v);
+        r.n_points = static_cast<int>(std::get<int64_t>(v));
+        *out = r;
+        return ENS_OK;
+    });
+}
 
-int ens_push_data(ens_handle* h, const ens_timeseries*) { return not_yet(h, "ens_push_data", "M4"); }
+int ens_push_data(ens_handle* h, const ens_timeseries* ts) {
+    const char* fn = "ens_push_data";
+    return guarded(h, fn, [&]() -> int {
+        if (!ts) return fail(h, ENS_ERR_ARG, std::string(fn) + ": timeseries is NULL");
+        if (h->state == ENS_STOPPED) return fail(h, ENS_ERR_STATE, std::string(fn) + ": the handle has stopped");
+        if (ts->n_species < 1 || ts->n_points < 1)
+            return fail(h, ENS_ERR_ARG, std::string(fn) + ": n_species and n_points must be at least 1");
+        if (!ts->species || !ts->times || !ts->values)
+            return fail(h, ENS_ERR_ARG, std::string(fn) + ": species, times and values are required");
+        const size_t ns = static_cast<size_t>(ts->n_species), np = static_cast<size_t>(ts->n_points);
+        ensgen::Push p;
+        for (size_t i = 0; i < ns; ++i) {
+            if (!ts->species[i]) return fail(h, ENS_ERR_ARG, std::string(fn) + ": species name " + std::to_string(i) + " is NULL");
+            p.species.emplace_back(ts->species[i]);
+        }
+        p.times.assign(ts->times, ts->times + np);
+        p.values.assign(ts->values, ts->values + np * ns);
+        if (ts->sigma) p.sigma.assign(ts->sigma, ts->sigma + np * ns);
+        if (ts->missing) p.missing.assign(ts->missing, ts->missing + np * ns);
+        ensgen::Status st = h->data.push(p);
+        if (!st.ok()) return fail(h, st.code, std::string(fn) + ": " + st.message);
+        // M7/M8: the first push starts the run (CONFIGURING -> RUNNING).
+        return ENS_OK;
+    });
+}
 
 int ens_get_status(ens_handle* h, ens_status* out) {
     const char* fn = "ens_get_status";
@@ -269,6 +328,7 @@ int ens_get_status(ens_handle* h, ens_status* out) {
         Value v;
         if (h->config.get("ensemble.size", KeyType::Int, v).ok()) n = std::get<int64_t>(v);
         s.n_target = static_cast<int>(n);
+        s.data_version = h->data.version();
         *out = s;
         return ENS_OK;
     });

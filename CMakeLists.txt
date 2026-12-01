@@ -68,6 +68,7 @@ configure_file(src/version.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/generated/version.
 set(ENSGEN_SOURCES
   src/api.cpp
   src/config.cpp
+  src/data.cpp
   src/engine.cpp
   src/export.cpp
   src/expr.cpp

@@ -16,7 +16,7 @@ changes as we learn what works.
 | M1 | Expression compiler and model data structure | done |
 | M2 | Process-library parser | done |
 | M3 | ODE engine (CVODE), Antimony export | done |
-| M4 | Data store and fitness | not started |
+| M4 | Data store and fitness | done |
 | M5 | Mutation operators and a single run | not started |
 | M6 | Speciation, full run, optional Levenberg–Marquardt | not started |
 | M7 | Ensemble manager and threading | not started |
@@ -78,6 +78,25 @@ python tests/crosscheck/check_models_roadrunner.py build/bin/Debug/ensgen_sim te
 
 The test models stand in for the spec's reference problems R1, R3 and R5, which aren't defined in detail yet,
 plus BIOMD0000000427 and a model using every other template form. R2 and R4 are still to come.
+
+## Data and fitness
+
+Set the observed species with `ens_set_observed_species`, then push data with `ens_push_data`. Each push makes a
+new, immutable data version (spec section 8):
+
+- A point at a new time is appended; a point at an existing time replaces that species' value (and sigma).
+- A point marked missing gives no value, so it leaves an existing value in place.
+- A time repeated within one push: the later row wins. Every push increments the data version, even an identical one.
+- Unknown species, repeated species, wrong array sizes, non-finite times or values (unless marked missing), and
+  sigma that isn't positive are rejected; the store is then unchanged.
+
+Fitness F (spec section 7) is the mean squared normalized residual over the non-missing points. Where the data give
+no sigma, sigma = `fitness.rel_sigma` x the species' largest |value|, or `fitness.rel_sigma` itself if the species is
+0 throughout. A simulation starts at the first data time; with `init.observed_from_data`, each observed species
+starts at its value there (its model value if that point is missing). F is +inf if the simulation fails or the
+model lacks an observed species.
+
+The first push will start the run (CONFIGURING to RUNNING) once the ensemble manager exists (M7).
 
 ## Performance baseline (M1)
 
