@@ -85,6 +85,11 @@ struct FitnessScratch {
 double fitness(const Model& m, const FitnessData& fd, Integrator& integ, const FitnessOptions& opt,
                FitnessScratch& scratch);
 
+// The normalized residuals (y - d)/sigma of the non-missing points, in data order; F = sum r^2 / M.
+// False (r empty) when F would be +inf.
+bool residuals(const Model& m, const FitnessData& fd, Integrator& integ, const FitnessOptions& opt,
+               FitnessScratch& scratch, std::vector<double>& r);
+
 // Selection score: F plus the optional size penalty complexity_weight x (number of parameters) / M.
 double penalized_fitness(double f, const Model& m, const FitnessData& fd, double complexity_weight);
 

@@ -102,7 +102,7 @@ TEST_CASE("the same seed gives an identical run; a different seed gives a differ
     auto run = [&](uint64_t seed, std::vector<double>& trace) {
         Rng rng(seed);
         Integrator integ;
-        return run_single(ctx, fd, s, rng, integ, {}, [&](long, double f) { trace.push_back(f); });
+        return run_single(ctx, fd, s, rng, integ, {}, [&](const GenerationInfo& g) { trace.push_back(g.best); });
     };
     std::vector<double> t1, t2, t3;
     RunResult a = run(Rng::run_seed(1, 0, 0), t1);

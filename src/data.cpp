@@ -136,30 +136,63 @@ FitnessData prepare_fitness(std::shared_ptr<const DataSet> data, double rel_sigm
     return fd;
 }
 
-double fitness(const Model& m, const FitnessData& fd, Integrator& integ, const FitnessOptions& opt,
-               FitnessScratch& s) {
-    const double inf = std::numeric_limits<double>::infinity();
-    if (!fd.data || fd.n_points == 0) return 0.0;
+namespace {
+
+// Simulates the model at the data times; false if it can't (missing observed species, failed simulation).
+bool simulate_data(const Model& m, const FitnessData& fd, Integrator& integ, const FitnessOptions& opt,
+                   FitnessScratch& s) {
     const DataSet& d = *fd.data;
     const size_t n = d.n_species(), ns = m.species.size();
     s.index.resize(n);
     for (size_t i = 0; i < n; ++i) {
         s.index[i] = m.find_species(d.species[i]);
-        if (s.index[i] < 0) return inf;
+        if (s.index[i] < 0) return false;
     }
     s.y0.resize(ns);
     for (size_t j = 0; j < ns; ++j) s.y0[j] = m.species[j].initial;
     if (opt.observed_from_data)
         for (size_t i = 0; i < n; ++i)
             if (!std::isnan(fd.first[i])) s.y0[static_cast<size_t>(s.index[i])] = fd.first[i];
-    if (!integ.simulate(m, s.y0, fd.t0, fd.times, s.out, opt.sim).ok()) return inf;
+    return integ.simulate(m, s.y0, fd.t0, fd.times, s.out, opt.sim).ok();
+}
+
+}  // namespace
+
+bool residuals(const Model& m, const FitnessData& fd, Integrator& integ, const FitnessOptions& opt,
+               FitnessScratch& s, std::vector<double>& r) {
+    r.clear();
+    if (!fd.data || fd.n_points == 0) return true;
+    if (!simulate_data(m, fd, integ, opt, s)) return false;
+    const DataSet& d = *fd.data;
+    const size_t n = d.n_species(), ns = m.species.size();
+    for (size_t k = 0; k < d.n_times(); ++k)
+        for (size_t i = 0; i < n; ++i) {
+            size_t a = d.at(k, i);
+            if (d.missing[a]) continue;
+            double x = (s.out[k * ns + static_cast<size_t>(s.index[i])] - d.values[a]) / fd.sigma[a];
+            if (!std::isfinite(x)) {
+                r.clear();
+                return false;
+            }
+            r.push_back(x);
+        }
+    return true;
+}
+
+double fitness(const Model& m, const FitnessData& fd, Integrator& integ, const FitnessOptions& opt,
+               FitnessScratch& s) {
+    const double inf = std::numeric_limits<double>::infinity();
+    if (!fd.data || fd.n_points == 0) return 0.0;
+    if (!simulate_data(m, fd, integ, opt, s)) return inf;
+    const DataSet& d = *fd.data;
+    const size_t n = d.n_species(), ns = m.species.size();
     double sum = 0;
     for (size_t k = 0; k < d.n_times(); ++k)
         for (size_t i = 0; i < n; ++i) {
             size_t a = d.at(k, i);
             if (d.missing[a]) continue;
-            double r = (s.out[k * ns + static_cast<size_t>(s.index[i])] - d.values[a]) / fd.sigma[a];
-            sum += r * r;
+            double x = (s.out[k * ns + static_cast<size_t>(s.index[i])] - d.values[a]) / fd.sigma[a];
+            sum += x * x;
         }
     double f = sum / static_cast<double>(fd.n_points);
     return std::isfinite(f) ? f : inf;

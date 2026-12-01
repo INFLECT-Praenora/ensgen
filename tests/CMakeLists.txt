@@ -18,7 +18,8 @@ add_executable(ensgen_tests
   test_export.cpp
   test_data.cpp
   test_mutate.cpp
-  test_run.cpp)
+  test_run.cpp
+  test_speciation.cpp)
 # doctest is a system include, so newer compilers' warnings about its own code don't fail -Werror / /WX builds.
 target_include_directories(ensgen_tests SYSTEM PRIVATE ${doctest_SOURCE_DIR}/doctest)
 target_include_directories(ensgen_tests PRIVATE
@@ -62,3 +63,9 @@ add_executable(ensgen_sim tools/ensgen_sim.cpp)
 target_include_directories(ensgen_sim PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(ensgen_sim PRIVATE ensgen_static)
 ensgen_warnings(ensgen_sim)
+
+# Experiment tool for the M6 acceptance runs (not a test): see the comment at the top of the source.
+add_executable(evolve_trial tools/evolve_trial.cpp)
+target_include_directories(evolve_trial PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(evolve_trial PRIVATE ensgen_static)
+ensgen_warnings(evolve_trial)
