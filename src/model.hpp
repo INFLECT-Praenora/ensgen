@@ -78,6 +78,9 @@ public:
     // The compartment set is fixed per handle and shared by all models (spec section 4).
     const std::vector<Compartment>& compartments() const { return *compartments_; }
     const std::shared_ptr<const std::vector<Compartment>>& compartments_ptr() const { return compartments_; }
+    // Switches to another compartment set with the same names and volumes in the same order (a seed model read
+    // from text joins the handle's set). Throws std::invalid_argument if they differ.
+    void set_compartments(std::shared_ptr<const std::vector<Compartment>> c);
 
     std::vector<Species> species;
     std::vector<Parameter> params;
@@ -102,6 +105,17 @@ public:
     // parameters are copied as <reaction id>_m<k>_<name>, k counting the reaction's multipliers from 1.
     void add_multiplier(int reaction, MultiplierType type, const std::string& origin, const Expression& expr,
                         int species, const std::vector<ParamValue>& values);
+
+    // Replaces a reaction's rate law and origin, keeping its id, bindings and multipliers (change-rate-law
+    // mutation). `slots` binds the new expression's species; consumed/produced may change stoichiometry only
+    // through the caller. The old parameters are removed and the new ones copied as <id>_<name>.
+    void replace_rate(int reaction, const std::string& origin, const Expression& rate, const std::vector<int>& slots,
+                      const std::vector<Stoich>& consumed, const std::vector<Stoich>& produced,
+                      const std::vector<ParamValue>& values);
+
+    // Removes multiplier k of a reaction; the remaining multipliers' parameters are renamed so they stay
+    // numbered m1, m2, ... in order. Then removes unused parameters and hidden species.
+    void remove_multiplier(int reaction, int k);
 
     // Removes a reaction, then every parameter no reaction uses and every hidden species no reaction uses.
     void remove_reaction(int reaction);

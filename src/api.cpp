@@ -3,6 +3,7 @@
 
 #include "config.hpp"
 #include "data.hpp"
+#include "export.hpp"
 #include "library.hpp"
 #include "model.hpp"
 #include "version.hpp"
@@ -12,8 +13,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <memory>
 #include <mutex>
 #include <new>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -31,6 +34,7 @@ struct ens_handle {
     std::vector<ensgen::Compartment> compartments;
     ensgen::ProcessLibrary library;
     ensgen::DataStore data;
+    std::vector<ensgen::Model> seeds;  // seed models (init.mode = seed), on the handle's compartments
     std::vector<const char*> request_species;  // pointers into data.species(), for ens_get_data_request
 
     std::mutex error_mutex;
@@ -270,7 +274,25 @@ int ens_load_process_library_string(ens_handle* h, const char* text) {
     });
 }
 
-int ens_add_seed_model(ens_handle* h, const char*) { return not_yet(h, "ens_add_seed_model", "M5"); }
+int ens_add_seed_model(ens_handle* h, const char* text) {
+    const char* fn = "ens_add_seed_model";
+    return guarded(h, fn, [&]() -> int {
+        if (!text) return fail(h, ENS_ERR_ARG, std::string(fn) + ": text is NULL");
+        if (int rc = need_configuring(h, fn)) return rc;
+        if (h->compartments.empty())
+            return fail(h, ENS_ERR_STATE, std::string(fn) + ": add the compartments before seed models");
+        ensgen::Model m;
+        ensgen::Status st = ensgen::import_antimony(text, "<seed>", m);
+        if (!st.ok()) return fail(h, st.code, std::string(fn) + ": " + st.message);
+        try {
+            m.set_compartments(std::make_shared<const std::vector<ensgen::Compartment>>(h->compartments));
+        } catch (const std::invalid_argument& e) {
+            return fail(h, ENS_ERR_ARG, std::string(fn) + ": " + e.what());
+        }
+        h->seeds.push_back(std::move(m));
+        return ENS_OK;
+    });
+}
 
 int ens_get_data_request(ens_handle* h, ens_data_request* out) {
     const char* fn = "ens_get_data_request";

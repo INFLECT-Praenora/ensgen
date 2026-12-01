@@ -17,7 +17,7 @@ changes as we learn what works.
 | M2 | Process-library parser | done |
 | M3 | ODE engine (CVODE), Antimony export | done |
 | M4 | Data store and fitness | done |
-| M5 | Mutation operators and a single run | not started |
+| M5 | Mutation operators and a single run | done |
 | M6 | Speciation, full run, optional Levenberg–Marquardt | not started |
 | M7 | Ensemble manager and threading | not started |
 | M8 | Streaming data and the two-threshold lifecycle | not started |
@@ -97,6 +97,27 @@ starts at its value there (its model value if that point is missing). F is +inf 
 model lacks an observed species.
 
 The first push will start the run (CONFIGURING to RUNNING) once the ensemble manager exists (M7).
+
+## Mutation and a single run
+
+Mutation follows spec section 7. Choices the spec leaves open:
+
+- Species ids are `<entity>_<compartment>`. An observed species must end in `_<compartment>` for one of the
+  compartments (any name is allowed when there is only one).
+- An anonymous reaction binds species of one compartment; each role takes an existing species of that compartment
+  or, with probability `mutate.new_hidden_species.prob` (or when none is free), a new hidden species `H<k>`.
+  No species fills two roles of one reaction.
+- A curated process adds the species it names that the model lacks, as hidden species.
+- Transport templates are the anonymous entries whose roles are `<P>_a` (consumed) and `<P>_b` (produced):
+  `A_TRANS` and `A_EXCH` in plbuild's library.
+- A regulator's species is drawn from the reaction's compartment; its type comes from the modifier entry.
+- Evolvable initial values (hidden species, and observed ones when `init.observed_from_data` is false) range
+  over a span the caller gives the mutation context; ensemble runs will derive it from the data scale (M7).
+- An operator that would duplicate a reaction's signature counts as having nothing to act on and is redrawn.
+
+`run_single` runs one population with truncation selection (no speciation until M6). Random numbers come from
+EnsGen's own xoshiro256** generator, seeded per run from (`rng.seed`, slot, attempt), so the same seed gives the
+same run.
 
 ## Performance baseline (M1)
 

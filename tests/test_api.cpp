@@ -44,8 +44,8 @@ TEST_CASE("configuration is refused once the handle has stopped") {
 
 TEST_CASE("functions of later milestones say so") {
     ens_handle* h = ens_create();
-    CHECK(ens_add_seed_model(h, "J: => X; k0") == ENS_ERR_STATE);
-    CHECK(std::strstr(ens_last_error(h), "not implemented yet (milestone M5)") != nullptr);
+    CHECK(ens_get_member_count(h, nullptr) == ENS_ERR_STATE);
+    CHECK(std::strstr(ens_last_error(h), "not implemented yet (milestone M7)") != nullptr);
     CHECK(ens_wait(h, 0) == ENS_ERR_STATE);
     CHECK(std::strstr(ens_last_error(h), "M7") != nullptr);
     ens_destroy(h);

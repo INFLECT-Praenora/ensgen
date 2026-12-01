@@ -16,6 +16,18 @@ const char* multiplier_name(MultiplierType t) {
     return "?";
 }
 
+void Model::set_compartments(std::shared_ptr<const std::vector<Compartment>> c) {
+    const auto& a = compartments();
+    if (!c || c->size() != a.size())
+        throw std::invalid_argument("the model has " + std::to_string(a.size()) + " compartments, the handle " +
+                                    std::to_string(c ? c->size() : 0));
+    for (size_t i = 0; i < a.size(); ++i)
+        if ((*c)[i].name != a[i].name || (*c)[i].volume != a[i].volume)
+            throw std::invalid_argument("compartment " + std::to_string(i + 1) + " of the model ('" + a[i].name +
+                                        "') differs from the handle's ('" + (*c)[i].name + "') in name or volume");
+    compartments_ = std::move(c);
+}
+
 int Model::find_species(const std::string& id) const {
     for (size_t i = 0; i < species.size(); ++i)
         if (species[i].id == id) return static_cast<int>(i);
@@ -118,6 +130,54 @@ void Model::add_multiplier(int reaction, MultiplierType type, const std::string&
     m.expr = expr;
     m.params = add_params(*this, r.id + "_m" + std::to_string(r.multipliers.size() + 1), expr, values);
     r.multipliers.push_back(std::move(m));
+}
+
+void Model::replace_rate(int reaction, const std::string& origin, const Expression& rate, const std::vector<int>& slots,
+                         const std::vector<Stoich>& consumed, const std::vector<Stoich>& produced,
+                         const std::vector<ParamValue>& values) {
+    if (reaction < 0 || reaction >= static_cast<int>(reactions.size()))
+        throw std::invalid_argument("reaction index " + std::to_string(reaction) + " out of range");
+    if (slots.size() != rate.species_names().size())
+        throw std::invalid_argument("replace_rate: slot count doesn't match the rate law");
+    for (int s : slots) check_species(*this, s, "replace_rate");
+    Reaction& r = reactions[reaction];
+    r.params.clear();  // the old parameters become unused
+    r.origin = origin;
+    r.source.clear();
+    r.rate = rate;
+    r.slots = slots;
+    r.consumed = consumed;
+    r.produced = produced;
+    auto in = [](const std::vector<Stoich>& v, int s) {
+        return std::any_of(v.begin(), v.end(), [s](const Stoich& x) { return x.species == s; });
+    };
+    r.influencing.clear();
+    for (int s : slots)
+        if (!in(consumed, s) && !in(produced, s) &&
+            std::find(r.influencing.begin(), r.influencing.end(), s) == r.influencing.end())
+            r.influencing.push_back(s);
+    // Drop the old parameters (species stay: the reaction still uses its slots), then add the new ones.
+    // remove_unused may renumber species, so map the reaction's slots back through it.
+    remove_unused();
+    Reaction& r2 = reactions[reaction];
+    r2.params = add_params(*this, r2.id, r2.rate, values);
+}
+
+void Model::remove_multiplier(int reaction, int k) {
+    if (reaction < 0 || reaction >= static_cast<int>(reactions.size()))
+        throw std::invalid_argument("reaction index " + std::to_string(reaction) + " out of range");
+    Reaction& r = reactions[reaction];
+    if (k < 0 || k >= static_cast<int>(r.multipliers.size()))
+        throw std::invalid_argument("multiplier index " + std::to_string(k) + " out of range");
+    r.multipliers.erase(r.multipliers.begin() + k);
+    // Renumber: multiplier i's parameters are <id>_m<i+1>_<name>.
+    for (size_t i = static_cast<size_t>(k); i < r.multipliers.size(); ++i) {
+        const std::string from = r.id + "_m" + std::to_string(i + 2) + "_";
+        const std::string to = r.id + "_m" + std::to_string(i + 1) + "_";
+        for (int p : r.multipliers[i].params)
+            if (params[p].name.compare(0, from.size(), from) == 0) params[p].name = to + params[p].name.substr(from.size());
+    }
+    remove_unused();
 }
 
 void Model::remove_reaction(int reaction) {

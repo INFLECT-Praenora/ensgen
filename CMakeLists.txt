@@ -74,6 +74,8 @@ set(ENSGEN_SOURCES
   src/expr.cpp
   src/library.cpp
   src/model.cpp
+  src/mutate.cpp
+  src/run.cpp
 )
 
 function(ensgen_warnings target)

@@ -1,0 +1,141 @@
+// M5 acceptance tests for a single run (spec sections 7 and 14).
+#include "doctest.h"
+#include "export.hpp"
+#include "run.hpp"
+
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace ensgen;
+
+namespace {
+
+const ProcessLibrary& templates() {
+    static ProcessLibrary lib = [] {
+        ProcessLibrary l;
+        // Templates only: the anonymous, transport and modifier entries of plbuild's pool.
+        std::ifstream f(std::string(ENSGEN_TEST_DATADIR) + "/bianconi2012_pool.ant", std::ios::binary);
+        std::stringstream ss;
+        ss << f.rdbuf();
+        std::string text = ss.str();
+        text = text.substr(0, text.find("// Curated processes ("));  // the section header, not the file header
+        text = text.substr(0, text.rfind("// ==="));
+        REQUIRE(l.load_text(text, "templates").ok());
+        return l;
+    }();
+    return lib;
+}
+
+Model r1_truth() {
+    std::ifstream f(std::string(ENSGEN_TEST_DATADIR) + "/models/r1_chain.ant", std::ios::binary);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    Model m;
+    REQUIRE(import_antimony(ss.str(), "r1", m).ok());
+    return m;
+}
+
+// Noise-free data simulated from the true R1 model at t = 0, 1, ..., 20.
+std::shared_ptr<const DataSet> r1_data(const Model& truth) {
+    std::vector<double> t, y0, out;
+    for (int k = 0; k <= 20; ++k) t.push_back(k);
+    for (const auto& s : truth.species) y0.push_back(s.initial);
+    Integrator integ;
+    SimOptions o;
+    o.rtol = 1e-10;
+    o.atol = 1e-12;
+    REQUIRE(integ.simulate(truth, y0, 0, t, out, o).ok());
+    DataStore store;
+    REQUIRE(store.set_species({"A_cell", "B_cell", "C_cell"}).ok());
+    REQUIRE(store.push(Push{{"A_cell", "B_cell", "C_cell"}, t, out, {}, {}}).ok());
+    return store.current();
+}
+
+RunSettings settings() {
+    RunSettings s;
+    s.population = 30;
+    s.max_generations = 300;
+    s.fitness.sim.max_steps = 5000;
+    return s;
+}
+
+}  // namespace
+
+TEST_CASE("parameter recovery: the true R1 structure with perturbed parameters converges below threshold") {
+    Model truth = r1_truth();
+    auto data = r1_data(truth);
+    FitnessData fd = prepare_fitness(data, 0.1);
+    auto comps = std::make_shared<const std::vector<Compartment>>(truth.compartments());
+    MutationContext ctx(templates(), comps, {"A_cell", "B_cell", "C_cell"}, 1e-3, 1e3, MutationSettings{});
+
+    Model seed = truth;
+    seed.param_values[0] *= 4;  // J1_k 0.5 -> 2
+    seed.param_values[1] /= 5;  // J2_k 0.2 -> 0.04
+    seed = prepare_seed(seed, ctx);
+    Integrator integ;
+    FitnessScratch scratch;
+    const double f0 = fitness(seed, fd, integ, settings().fitness, scratch);
+    CHECK(f0 > 10);  // the perturbed seed fits badly
+
+    Rng rng(Rng::run_seed(1, 0, 0));
+    RunResult r = run_single(ctx, fd, settings(), rng, integ, {seed});
+    CHECK(r.converged);
+    CHECK(r.fitness < 1.0);
+    INFO("generations: ", r.generations);
+    CHECK(validate_model(r.best, ctx) == "");
+}
+
+TEST_CASE("the same seed gives an identical run; a different seed gives a different run") {
+    Model truth = r1_truth();
+    FitnessData fd = prepare_fitness(r1_data(truth), 0.1);
+    auto comps = std::make_shared<const std::vector<Compartment>>(truth.compartments());
+    MutationSettings ms;
+    ms.structural_prob = 0.5;
+    MutationContext ctx(templates(), comps, {"A_cell", "B_cell", "C_cell"}, 1e-3, 1e3, ms);
+    RunSettings s = settings();
+    s.population = 12;
+    s.max_generations = 8;
+    s.threshold = 1e-12;  // don't converge: run every generation
+
+    auto run = [&](uint64_t seed, std::vector<double>& trace) {
+        Rng rng(seed);
+        Integrator integ;
+        return run_single(ctx, fd, s, rng, integ, {}, [&](long, double f) { trace.push_back(f); });
+    };
+    std::vector<double> t1, t2, t3;
+    RunResult a = run(Rng::run_seed(1, 0, 0), t1);
+    RunResult b = run(Rng::run_seed(1, 0, 0), t2);
+    RunResult c = run(Rng::run_seed(1, 0, 1), t3);
+    CHECK(t1 == t2);
+    CHECK(a.fitness == b.fitness);
+    CHECK(a.generations == b.generations);
+    CHECK(export_antimony(a.best) == export_antimony(b.best));
+    CHECK((t1 != t3 || export_antimony(a.best) != export_antimony(c.best)));
+    // The best fitness never gets worse: the run's best model always survives.
+    for (size_t k = 1; k < t1.size(); ++k) CHECK(t1[k] <= t1[k - 1]);
+}
+
+TEST_CASE("a run that doesn't converge stops at the generation limit") {
+    Model truth = r1_truth();
+    FitnessData fd = prepare_fitness(r1_data(truth), 0.1);
+    auto comps = std::make_shared<const std::vector<Compartment>>(truth.compartments());
+    MutationContext ctx(templates(), comps, {"A_cell", "B_cell", "C_cell"}, 1e-3, 1e3, MutationSettings{});
+    RunSettings s = settings();
+    s.population = 6;
+    s.max_generations = 3;
+    s.threshold = 0;
+    Rng rng(5);
+    Integrator integ;
+    RunResult r = run_single(ctx, fd, s, rng, integ);
+    CHECK_FALSE(r.converged);
+    CHECK(r.generations == 3);
+}
+
+TEST_CASE("seed models must fit the handle") {
+    Model truth = r1_truth();
+    auto other = std::make_shared<const std::vector<Compartment>>(std::vector<Compartment>{{"cell", 2.0}});
+    MutationContext ctx(templates(), other, {"A_cell"}, 1e-3, 1e3, MutationSettings{});
+    CHECK_THROWS_AS(prepare_seed(truth, ctx), std::invalid_argument);  // volume differs
+}

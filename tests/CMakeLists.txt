@@ -16,7 +16,9 @@ add_executable(ensgen_tests
   test_library.cpp
   test_engine.cpp
   test_export.cpp
-  test_data.cpp)
+  test_data.cpp
+  test_mutate.cpp
+  test_run.cpp)
 # doctest is a system include, so newer compilers' warnings about its own code don't fail -Werror / /WX builds.
 target_include_directories(ensgen_tests SYSTEM PRIVATE ${doctest_SOURCE_DIR}/doctest)
 target_include_directories(ensgen_tests PRIVATE
