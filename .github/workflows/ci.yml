@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  native:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux GCC,     os: ubuntu-latest,  cc: gcc,   cxx: g++ }
+          - { name: Linux Clang,   os: ubuntu-latest,  cc: clang, cxx: clang++ }
+          - { name: macOS Clang,   os: macos-latest,   cc: clang, cxx: clang++ }
+          - { name: Windows MSVC,  os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        shell: bash
+        run: |
+          if [ -n "${{ matrix.cc }}" ]; then export CC=${{ matrix.cc }} CXX=${{ matrix.cxx }}; fi
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DENSGEN_WERROR=ON
+      - name: Build
+        run: cmake --build build --config Debug --parallel
+      - name: Test
+        run: ctest --test-dir build -C Debug --output-on-failure
+
+  emscripten:
+    name: Emscripten
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mymindstorm/setup-emsdk@v14
+      - name: Configure
+        run: emcmake cmake -S . -B build-wasm -DCMAKE_BUILD_TYPE=Debug -DENSGEN_WERROR=ON
+      - name: Build
+        run: cmake --build build-wasm --parallel
+      - name: Test (Node.js)
+        run: ctest --test-dir build-wasm --output-on-failure
