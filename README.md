@@ -14,7 +14,7 @@ changes as we learn what works.
 | --- | --- | --- |
 | M0 | Project skeleton, CI, configuration store, C API stubs | done |
 | M1 | Expression compiler and model data structure | done |
-| M2 | Process-library parser | not started |
+| M2 | Process-library parser | done |
 | M3 | ODE engine (CVODE), Antimony export | not started |
 | M4 | Data store and fitness | not started |
 | M5 | Mutation operators and a single run | not started |
@@ -25,6 +25,34 @@ changes as we learn what works.
 | M10 | Integration release and WebAssembly build | not started |
 
 API functions of later milestones exist already and return `ENS_ERR_STATE` with a message naming the milestone.
+
+## Process library
+
+EnsGen has no built-in processes: everything comes from a library file loaded with `ens_load_process_library`
+(or `ens_load_process_library_string`), normally the `curated.ant` that plbuild writes. The format is the
+restricted Antimony of spec section 5. Comment lines (`// ...`) may appear anywhere; `// @...` lines are directives.
+
+- An entry starts with `// @process <id>`, has a `// @kind curated|anonymous|modifier` line and exactly one reaction.
+- In a rate law, a name with a value (`k = 0.3`) or a `// @bounds` line is a parameter. Every other name is a
+  species: in a curated entry it must be placed in a compartment (`X_cell in cell`); in an anonymous or modifier
+  entry it is a placeholder bound when the process is inserted. Species that are neither consumed nor produced
+  influence the rate only (a catalyst such as `IGFR_active_cell`, or `Y` in `A_KILL`).
+- Anonymous and modifier entries need `// @bounds` for every parameter; a missing value starts log-uniform within
+  the bounds. Curated entries need a value; without `// @bounds` they get value / 100 to value × 100.
+- A modifier's type comes from its expression: just the species is linear; increasing in the species is
+  activation, decreasing is inhibition.
+- A file is loaded all or nothing. Errors give the file and line (`curated.ant:196: ...`), and the column for rate
+  laws. Process ids must be unique across all loaded files.
+
+Because a parameter is recognised only by its value or bounds, a template parameter written with neither becomes a
+placeholder species. plbuild always writes both.
+
+`tests/crosscheck/check_library_tellurium.py` checks that every entry also loads in Tellurium (needs
+`pip install tellurium`):
+
+```
+python tests/crosscheck/check_library_tellurium.py tests/data/*.ant
+```
 
 ## Performance baseline (M1)
 

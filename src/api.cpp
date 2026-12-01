@@ -2,8 +2,12 @@
 #include "ensgen.h"
 
 #include "config.hpp"
+#include "library.hpp"
+#include "model.hpp"
 #include "version.hpp"
 
+#include <cctype>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
@@ -12,6 +16,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 
 using ensgen::Config;
 using ensgen::KeyType;
@@ -22,6 +27,8 @@ struct ens_handle {
     std::mutex mutex;  // serializes every call on this handle
     int state = ENS_CONFIGURING;
     Config config;
+    std::vector<ensgen::Compartment> compartments;
+    ensgen::ProcessLibrary library;
 
     std::mutex error_mutex;
     std::unordered_map<std::thread::id, std::string> errors;  // last error per calling thread
@@ -206,19 +213,47 @@ int ens_load_config(ens_handle* h, const char* path) {
 
 // ---- Not implemented yet: each returns ENS_ERR_STATE naming the milestone that delivers it. ----
 
-int ens_add_compartment(ens_handle* h, const char*, double) { return not_yet(h, "ens_add_compartment", "M1"); }
+int ens_add_compartment(ens_handle* h, const char* name, double volume) {
+    const char* fn = "ens_add_compartment";
+    return guarded(h, fn, [&]() -> int {
+        if (!name) return fail(h, ENS_ERR_ARG, std::string(fn) + ": name is NULL");
+        if (int rc = need_configuring(h, fn)) return rc;
+        std::string n = name;
+        bool ident = !n.empty() && (std::isalpha(static_cast<unsigned char>(n[0])) || n[0] == '_');
+        for (char c : n) ident = ident && (std::isalnum(static_cast<unsigned char>(c)) || c == '_');
+        if (!ident) return fail(h, ENS_ERR_ARG, std::string(fn) + ": '" + n + "' is not a valid compartment name");
+        if (!(volume > 0) || !std::isfinite(volume))
+            return fail(h, ENS_ERR_ARG, std::string(fn) + ": volume of '" + n + "' must be positive and finite");
+        for (const auto& c : h->compartments)
+            if (c.name == n) return fail(h, ENS_ERR_ARG, std::string(fn) + ": compartment '" + n + "' already exists");
+        h->compartments.push_back({n, volume});
+        return ENS_OK;
+    });
+}
 
 int ens_set_observed_species(ens_handle* h, int, const char**) {
     return not_yet(h, "ens_set_observed_species", "M4");
 }
 
-int ens_load_process_library(ens_handle* h, const char*) { return not_yet(h, "ens_load_process_library", "M2"); }
-
-int ens_load_process_library_string(ens_handle* h, const char*) {
-    return not_yet(h, "ens_load_process_library_string", "M2");
+int ens_load_process_library(ens_handle* h, const char* path) {
+    const char* fn = "ens_load_process_library";
+    return guarded(h, fn, [&]() -> int {
+        if (!path) return fail(h, ENS_ERR_ARG, std::string(fn) + ": path is NULL");
+        if (int rc = need_configuring(h, fn)) return rc;
+        return report(h, h->library.load_file(path));
+    });
 }
 
-int ens_add_seed_model(ens_handle* h, const char*) { return not_yet(h, "ens_add_seed_model", "M2"); }
+int ens_load_process_library_string(ens_handle* h, const char* text) {
+    const char* fn = "ens_load_process_library_string";
+    return guarded(h, fn, [&]() -> int {
+        if (!text) return fail(h, ENS_ERR_ARG, std::string(fn) + ": text is NULL");
+        if (int rc = need_configuring(h, fn)) return rc;
+        return report(h, h->library.load_text(text, "<string>"));
+    });
+}
+
+int ens_add_seed_model(ens_handle* h, const char*) { return not_yet(h, "ens_add_seed_model", "M5"); }
 
 int ens_get_data_request(ens_handle* h, ens_data_request*) { return not_yet(h, "ens_get_data_request", "M4"); }
 

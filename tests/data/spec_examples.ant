@@ -1,0 +1,52 @@
+// Hand-made library with the syntax of spec section 5 that plbuild's output doesn't use: two compartments,
+// identity annotations, reversible reactions ('->'), several assignments on one line, trailing semicolons,
+// comments after statements, and an anonymous entry without parameter values.
+
+// @process P0042
+// @kind curated
+// @source BIOMD0000000xxx:R5
+IL6_blood in blood
+IL6_tissue in tissue
+IL6_blood identity "http://identifiers.org/uniprot/P05231"
+J: IL6_blood => IL6_tissue; k*IL6_blood
+k = 0.3
+// @bounds k 0.003 30
+
+// @process P0043
+// @kind curated
+// @source BIOMD0000000xxx:R6
+TNF_blood in blood;  // placement with a trailing semicolon and a comment
+J1: TNF_blood -> ; kf*TNF_blood - kr;
+kf = 0.05; kr = 2e-3   // two assignments on one line
+
+// @process A_MMREV
+// @kind anonymous
+J: S -> P; Vm*(S - P/Keq)/(Km*(1 + S/Km + P/Kmp))
+Vm = 1; Km = 1; Keq = 1; Kmp = 1
+// @bounds Vm 1e-3 1e3
+// @bounds Km 1e-3 1e3
+// @bounds Keq 1e-3 1e3
+// @bounds Kmp 1e-3 1e3
+
+// @process A_EXCH
+// @kind anonymous
+J: X_a -> X_b; k*(X_a - X_b)
+// @bounds k 1e-3 1e3
+
+// @process M_ACT
+// @kind modifier
+J: => ; A^h/(K^h + A^h)
+K = 1; h = 2
+// @bounds K 1e-3 1e3
+// @bounds h 1 4
+
+// @process M_INH
+// @kind modifier
+J: => ; 1/(1 + (I/K)^h)
+K = 1; h = 1
+// @bounds K 1e-3 1e3
+// @bounds h 1 4
+
+// @process M_LIN
+// @kind modifier
+J: => ; A

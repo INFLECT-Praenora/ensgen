@@ -1,0 +1,453 @@
+// ============================================================================
+// EnsGen process library
+// Written by plbuild 0.0.1.
+//
+// Library time unit: minute
+// Inputs hash: e20b2fc0daa90a21 (input files and SBML; details in manifest.json)
+// Curated processes from: BIOMD0000000427
+// Drawn: 25 of 38 candidates (22 curated, 16 templates), seed 4
+//
+// Curated processes left out by the draw, and the drawn templates that can stand in for them:
+//   P_329501d128  ERK activation by Mek: A_MM x M_LIN(Mek_active_cell)
+//   P_3bf67cd16d  P90 deactivation: A_CONV
+//   P_67cce32a5d  Raf deactivation by Akt: A_MM x M_LIN(AKT_active_cell)
+//   P_82beb494f0  Mek deactivation by PP2A: A_MM x M_LIN(PP2A_cell)
+//   P_936d4f51da  Raf deactivation by RafPP: A_MM x M_LIN(RafPP_cell)
+//   P_c9de5b8825  Raf activation by kRas: A_MM x M_LIN(Ras_active_cell)
+//   P_e25703f41d  SOS deactivation by P90: A_MM x M_LIN(P90Rsk_Active_cell)
+//   P_f54e88a2fc  EGFR degradation: A_DEG
+//   P_fb591cfe1c  PI3KCA activation by kRas: A_MM x M_LIN(Ras_active_cell)
+//
+// How to edit: change values and bounds, delete entries or add new ones by hand. Keep the
+// `// @...` lines and the statements below them; the comment blocks above each entry are
+// only explanation. Templates use placeholder species (S, P, X, Y, A, ...) that EnsGen binds
+// to real species; curated processes use real species named <entity>_<compartment>.
+// ============================================================================
+
+// ============================================================================
+// Templates (12)
+// ============================================================================
+
+// ----------------------------------------------------------------------------
+// Template: X and Y combine into Z (e.g. complex formation)
+// consumes X, Y; produces Z
+//   k = 1, allowed 1e-06 to 1e+07  (association rate constant)
+// ----------------------------------------------------------------------------
+// @process A_BIND
+// @kind anonymous
+J: X + Y => Z; k*X*Y
+k = 1
+// @bounds k 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Template: first-order conversion of X into Y (e.g. activation, differentiation)
+// consumes X; produces Y
+//   k = 1, allowed 1e-06 to 1e+07  (conversion rate constant)
+// ----------------------------------------------------------------------------
+// @process A_CONV
+// @kind anonymous
+J: X => Y; k*X
+k = 1
+// @bounds k 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Template: first-order degradation or clearance of X
+// consumes X
+//   kd = 1, allowed 1e-06 to 1e+07  (degradation rate constant)
+// ----------------------------------------------------------------------------
+// @process A_DEG
+// @kind anonymous
+J: X => ; kd*X
+kd = 1
+// @bounds kd 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Template: two X combine into Y (e.g. receptor dimerisation)
+// consumes 2 X; produces Y
+//   k = 1, allowed 1e-06 to 1e+07  (association rate constant)
+// ----------------------------------------------------------------------------
+// @process A_DIM
+// @kind anonymous
+J: 2 X => Y; k*X^2
+k = 1
+// @bounds k 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Template: Y removes X (bimolecular), Y is not used up
+// consumes X; influenced by Y
+//   k = 1, allowed 1e-06 to 1e+07  (removal rate constant)
+// Written X => with Y influencing; the spec writes X + Y => Y, which is the same net change.
+// ----------------------------------------------------------------------------
+// @process A_KILL
+// @kind anonymous
+J: X => ; k*X*Y
+k = 1
+// @bounds k 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Template: logistic proliferation of X up to a capacity Xmax
+// consumes X; produces 2 X
+//   k = 1, allowed 1e-06 to 1e+07  (proliferation rate constant)
+//   Xmax = 1, allowed 1e-06 to 1e+07  (carrying capacity)
+// ----------------------------------------------------------------------------
+// @process A_LOGIST
+// @kind anonymous
+J: X => 2 X; k*X*(1 - X/Xmax)
+k = 1
+Xmax = 1
+// @bounds k 1e-06 1e+07
+// @bounds Xmax 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Template: saturating (Michaelis-Menten) conversion of S into P
+// consumes S; produces P
+//   Vm = 1, allowed 1e-06 to 1e+07  (maximal rate)
+//   Km = 1, allowed 1e-06 to 1e+07  (half-saturation constant)
+// ----------------------------------------------------------------------------
+// @process A_MM
+// @kind anonymous
+J: S => P; Vm*S/(Km + S)
+Vm = 1
+Km = 1
+// @bounds Vm 1e-06 1e+07
+// @bounds Km 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Template: reversible saturating conversion between S and P
+// consumes S; produces P
+//   Vm = 1, allowed 1e-06 to 1e+07  (maximal rate)
+//   Km = 1, allowed 1e-06 to 1e+07  (half-saturation constant for S)
+//   Keq = 1, allowed 1e-06 to 1e+07  (equilibrium constant)
+//   Kmp = 1, allowed 1e-06 to 1e+07  (half-saturation constant for P)
+// ----------------------------------------------------------------------------
+// @process A_MMREV
+// @kind anonymous
+J: S => P; Vm*(S - P/Keq)/(Km*(1 + S/Km + P/Kmp))
+Vm = 1
+Km = 1
+Keq = 1
+Kmp = 1
+// @bounds Vm 1e-06 1e+07
+// @bounds Km 1e-06 1e+07
+// @bounds Keq 1e-06 1e+07
+// @bounds Kmp 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Template: proliferation, X makes more X
+// consumes X; produces 2 X
+//   k = 1, allowed 1e-06 to 1e+07  (proliferation rate constant)
+// ----------------------------------------------------------------------------
+// @process A_PROLIF
+// @kind anonymous
+J: X => 2 X; k*X
+k = 1
+// @bounds k 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Template: synthesis of X at a constant rate
+// produces X
+//   k0 = 1, allowed 1e-06 to 1e+07  (synthesis rate)
+// ----------------------------------------------------------------------------
+// @process A_SYN
+// @kind anonymous
+J: => X; k0
+k0 = 1
+// @bounds k0 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Template: directed transport of the same entity from compartment a to b
+// consumes X_a; produces X_b
+//   k = 1, allowed 1e-06 to 1e+07  (transport rate constant)
+// EnsGen binds X_a and X_b to the same entity in two different compartments.
+// ----------------------------------------------------------------------------
+// @process A_TRANS
+// @kind anonymous
+J: X_a => X_b; k*X_a
+k = 1
+// @bounds k 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Multiplier: the rate is proportional to A (e.g. A is an enzyme)
+// influenced by A
+// ----------------------------------------------------------------------------
+// @process M_LIN
+// @kind modifier
+J: => ; A
+
+// ============================================================================
+// Curated processes (13)
+// ============================================================================
+
+// ----------------------------------------------------------------------------
+// SOS activation by IGF
+// From BIOMD0000000427, reaction SOS_activationBy_IGF
+// consumes D_SOS_cell; produces A_SOS_cell; influenced by IGFR_active_cell
+// Original rate law: IGFR_active * k_A_SOS_I * D_SOS^n_A_SOS_I / (KM_A_SOS_I^n_A_SOS_I + D_SOS^n_A_SOS_I)
+//   k_A_SOS_I = 500, allowed 5 to 50000
+//   n_A_SOS_I = 1, allowed 1 to 4  (Hill coefficient)
+//   KM_A_SOS_I = 100000, allowed 1000 to 1e+07
+// ----------------------------------------------------------------------------
+// @process P_06813dc8d2
+// @kind curated
+// @source BIOMD0000000427:SOS_activationBy_IGF
+A_SOS_cell in cell
+D_SOS_cell in cell
+IGFR_active_cell in cell
+J: D_SOS_cell => A_SOS_cell; IGFR_active_cell * k_A_SOS_I * D_SOS_cell^n_A_SOS_I / (KM_A_SOS_I^n_A_SOS_I + D_SOS_cell^n_A_SOS_I)
+k_A_SOS_I = 500
+n_A_SOS_I = 1
+KM_A_SOS_I = 100000
+// @bounds k_A_SOS_I 5 50000
+// @bounds n_A_SOS_I 1 4
+// @bounds KM_A_SOS_I 1000 1e+07
+
+// ----------------------------------------------------------------------------
+// SOS conformational activation
+// From BIOMD0000000427, reaction SOS_conformational_activation
+// consumes D_SOS_cell; produces A_SOS_cell; influenced by EGFR_active_cell
+// Original rate law: k_SOS_E * EGFR_active * D_SOS^n_SOS / (KM_SOS_E^n_SOS + D_SOS^n_SOS)
+//   k_SOS_E = 694.731, allowed 6.94731 to 69473.1
+//   n_SOS = 1, allowed 1 to 4  (Hill coefficient)
+//   KM_SOS_E = 6086070, allowed 60860.7 to 6.08607e+08
+// ----------------------------------------------------------------------------
+// @process P_0fcb410536
+// @kind curated
+// @source BIOMD0000000427:SOS_conformational_activation
+A_SOS_cell in cell
+D_SOS_cell in cell
+EGFR_active_cell in cell
+J: D_SOS_cell => A_SOS_cell; k_SOS_E * EGFR_active_cell * D_SOS_cell^n_SOS / (KM_SOS_E^n_SOS + D_SOS_cell^n_SOS)
+k_SOS_E = 694.731
+n_SOS = 1
+KM_SOS_E = 6086070
+// @bounds k_SOS_E 6.94731 69473.1
+// @bounds n_SOS 1 4
+// @bounds KM_SOS_E 60860.7 6.08607e+08
+
+// ----------------------------------------------------------------------------
+// PI3KCA activation by EGF
+// From BIOMD0000000427, reaction PI3KCA_activationBy_EGF
+// consumes PI3KCA_cell; produces PI3KCA_active_cell; influenced by EGFR_active_cell
+// Original rate law: EGFR_active * k_PI3K_EGF1R * EGFR_active * PI3KCA^n_PI3K_E / (KM_PI3K_EGF1R^n_PI3K_E + PI3KCA^n_PI3K_E)
+//   k_PI3K_EGF1R = 10.6737, allowed 0.106737 to 1067.37
+//   n_PI3K_E = 1, allowed 1 to 4  (Hill coefficient)
+//   KM_PI3K_EGF1R = 184912, allowed 1849.12 to 1.84912e+07
+// ----------------------------------------------------------------------------
+// @process P_17f35ba365
+// @kind curated
+// @source BIOMD0000000427:PI3KCA_activationBy_EGF
+EGFR_active_cell in cell
+PI3KCA_active_cell in cell
+PI3KCA_cell in cell
+J: PI3KCA_cell => PI3KCA_active_cell; EGFR_active_cell * k_PI3K_EGF1R * EGFR_active_cell * PI3KCA_cell^n_PI3K_E / (KM_PI3K_EGF1R^n_PI3K_E + PI3KCA_cell^n_PI3K_E)
+k_PI3K_EGF1R = 10.6737
+n_PI3K_E = 1
+KM_PI3K_EGF1R = 184912
+// @bounds k_PI3K_EGF1R 0.106737 1067.37
+// @bounds n_PI3K_E 1 4
+// @bounds KM_PI3K_EGF1R 1849.12 1.84912e+07
+
+// ----------------------------------------------------------------------------
+// PI3KCA deactivation
+// From BIOMD0000000427, reaction PI3KCA_deactivation
+// consumes PI3KCA_active_cell; produces PI3KCA_cell
+// Original rate law: kd_PI3K_a * PI3KCA_active
+//   kd_PI3K_a = 0.005, allowed 5e-05 to 0.5
+// ----------------------------------------------------------------------------
+// @process P_1ee85f9111
+// @kind curated
+// @source BIOMD0000000427:PI3KCA_deactivation
+PI3KCA_active_cell in cell
+PI3KCA_cell in cell
+J: PI3KCA_active_cell => PI3KCA_cell; kd_PI3K_a * PI3KCA_active_cell
+kd_PI3K_a = 0.005
+// @bounds kd_PI3K_a 5e-05 0.5
+
+// ----------------------------------------------------------------------------
+// ERK deactivation by PP2A
+// From BIOMD0000000427, reaction ERK_deactivationBy_PP2A
+// consumes ERK_active_cell; produces ERK_cell; influenced by PP2A_cell
+// Original rate law: PP2A * k_ERKactive_PP2A * ERK_active^n_ERKactive_PP2A / (KM_ERKactive_PP2A^n_ERKactive_PP2A + ERK_active^n_ERKactive_PP2A)
+//   k_ERKactive_PP2A = 8.8912, allowed 0.088912 to 889.12
+//   n_ERKactive_PP2A = 1, allowed 1 to 4  (Hill coefficient)
+//   KM_ERKactive_PP2A = 3496490, allowed 34964.9 to 3.49649e+08
+// ----------------------------------------------------------------------------
+// @process P_3b895913ae
+// @kind curated
+// @source BIOMD0000000427:ERK_deactivationBy_PP2A
+ERK_active_cell in cell
+ERK_cell in cell
+PP2A_cell in cell
+J: ERK_active_cell => ERK_cell; PP2A_cell * k_ERKactive_PP2A * ERK_active_cell^n_ERKactive_PP2A / (KM_ERKactive_PP2A^n_ERKactive_PP2A + ERK_active_cell^n_ERKactive_PP2A)
+k_ERKactive_PP2A = 8.8912
+n_ERKactive_PP2A = 1
+KM_ERKactive_PP2A = 3496490
+// @bounds k_ERKactive_PP2A 0.088912 889.12
+// @bounds n_ERKactive_PP2A 1 4
+// @bounds KM_ERKactive_PP2A 34964.9 3.49649e+08
+
+// ----------------------------------------------------------------------------
+// Mek activation by Raf
+// From BIOMD0000000427, reaction Mek_activationBy_Raf
+// consumes Mek_cell; produces Mek_active_cell; influenced by Raf_active_cell
+// Original rate law: Raf_active * k_Mek_PP2A * Mek^n_Mek_PP2A / (KM_MekPP2A^n_Mek_PP2A + Mek^n_Mek_PP2A)
+//   k_Mek_PP2A = 185.759, allowed 1.85759 to 18575.9
+//   n_Mek_PP2A = 1, allowed 1 to 4  (Hill coefficient)
+//   KM_MekPP2A = 4768350, allowed 47683.5 to 4.76835e+08
+// ----------------------------------------------------------------------------
+// @process P_75435ba648
+// @kind curated
+// @source BIOMD0000000427:Mek_activationBy_Raf
+Mek_active_cell in cell
+Mek_cell in cell
+Raf_active_cell in cell
+J: Mek_cell => Mek_active_cell; Raf_active_cell * k_Mek_PP2A * Mek_cell^n_Mek_PP2A / (KM_MekPP2A^n_Mek_PP2A + Mek_cell^n_Mek_PP2A)
+k_Mek_PP2A = 185.759
+n_Mek_PP2A = 1
+KM_MekPP2A = 4768350
+// @bounds k_Mek_PP2A 1.85759 18575.9
+// @bounds n_Mek_PP2A 1 4
+// @bounds KM_MekPP2A 47683.5 4.76835e+08
+
+// ----------------------------------------------------------------------------
+// P90 activation by ERK
+// From BIOMD0000000427, reaction P90_activationBy_ERK
+// consumes P90RskInactive_cell; produces P90Rsk_Active_cell; influenced by ERK_active_cell
+// Original rate law: ERK_active * k_P90Rsk_ERKActive * P90RskInactive / (KM_P90Rsk_ERKActive + P90RskInactive)
+//   k_P90Rsk_ERKActive = 0.0213697, allowed 0.000213697 to 2.13697
+//   KM_P90Rsk_ERKActive = 763523, allowed 7635.23 to 7.63523e+07
+// ----------------------------------------------------------------------------
+// @process P_7b953917ec
+// @kind curated
+// @source BIOMD0000000427:P90_activationBy_ERK
+ERK_active_cell in cell
+P90RskInactive_cell in cell
+P90Rsk_Active_cell in cell
+J: P90RskInactive_cell => P90Rsk_Active_cell; ERK_active_cell * k_P90Rsk_ERKActive * P90RskInactive_cell / (KM_P90Rsk_ERKActive + P90RskInactive_cell)
+k_P90Rsk_ERKActive = 0.0213697
+KM_P90Rsk_ERKActive = 763523
+// @bounds k_P90Rsk_ERKActive 0.000213697 2.13697
+// @bounds KM_P90Rsk_ERKActive 7635.23 7.63523e+07
+
+// ----------------------------------------------------------------------------
+// PI3KCA activation by IGF1R
+// From BIOMD0000000427, reaction PI3KCA_activationBy_IGF1R
+// consumes PI3KCA_cell; produces PI3KCA_active_cell; influenced by IGFR_active_cell
+// Original rate law: IGFR_active * k_PI3K_IGF1R * PI3KCA^n_PI3K_I / (KM_PI3K_IGF1R^n_PI3K_I + PI3KCA^n_PI3K_I)
+//   k_PI3K_IGF1R = 10.6737, allowed 0.106737 to 1067.37
+//   n_PI3K_I = 1, allowed 1 to 4  (Hill coefficient)
+//   KM_PI3K_IGF1R = 184912, allowed 1849.12 to 1.84912e+07
+// ----------------------------------------------------------------------------
+// @process P_89ea317ba7
+// @kind curated
+// @source BIOMD0000000427:PI3KCA_activationBy_IGF1R
+IGFR_active_cell in cell
+PI3KCA_active_cell in cell
+PI3KCA_cell in cell
+J: PI3KCA_cell => PI3KCA_active_cell; IGFR_active_cell * k_PI3K_IGF1R * PI3KCA_cell^n_PI3K_I / (KM_PI3K_IGF1R^n_PI3K_I + PI3KCA_cell^n_PI3K_I)
+k_PI3K_IGF1R = 10.6737
+n_PI3K_I = 1
+KM_PI3K_IGF1R = 184912
+// @bounds k_PI3K_IGF1R 0.106737 1067.37
+// @bounds n_PI3K_I 1 4
+// @bounds KM_PI3K_IGF1R 1849.12 1.84912e+07
+
+// ----------------------------------------------------------------------------
+// kRas Activation
+// From BIOMD0000000427, reaction kRas_Activation
+// consumes Ras_cell; produces Ras_active_cell; influenced by A_SOS_cell
+// Original rate law: A_SOS * k_Ras_SOS * Ras^n_Ras_SOS / (KM_Ras_SOS^n_Ras_SOS + Ras^n_Ras_SOS)
+//   k_Ras_SOS = 32.344, allowed 0.32344 to 3234.4
+//   n_Ras_SOS = 1, allowed 1 to 4  (Hill coefficient)
+//   KM_Ras_SOS = 35954.3, allowed 359.543 to 3.59543e+06
+// ----------------------------------------------------------------------------
+// @process P_a208cd0d56
+// @kind curated
+// @source BIOMD0000000427:kRas_Activation
+A_SOS_cell in cell
+Ras_active_cell in cell
+Ras_cell in cell
+J: Ras_cell => Ras_active_cell; A_SOS_cell * k_Ras_SOS * Ras_cell^n_Ras_SOS / (KM_Ras_SOS^n_Ras_SOS + Ras_cell^n_Ras_SOS)
+k_Ras_SOS = 32.344
+n_Ras_SOS = 1
+KM_Ras_SOS = 35954.3
+// @bounds k_Ras_SOS 0.32344 3234.4
+// @bounds n_Ras_SOS 1 4
+// @bounds KM_Ras_SOS 359.543 3.59543e+06
+
+// ----------------------------------------------------------------------------
+// Akt deactivation
+// From BIOMD0000000427, reaction Akt_deactivation
+// consumes AKT_active_cell; produces AKT_cell
+// Original rate law: kd_AKT * AKT_active
+//   kd_AKT = 0.005, allowed 5e-05 to 0.5
+// ----------------------------------------------------------------------------
+// @process P_aaf6ab714f
+// @kind curated
+// @source BIOMD0000000427:Akt_deactivation
+AKT_active_cell in cell
+AKT_cell in cell
+J: AKT_active_cell => AKT_cell; kd_AKT * AKT_active_cell
+kd_AKT = 0.005
+// @bounds kd_AKT 5e-05 0.5
+
+// ----------------------------------------------------------------------------
+// Ras deactivation by RasGab
+// From BIOMD0000000427, reaction Ras_deactivation
+// consumes Ras_active_cell; produces Ras_cell; influenced by RasGapActive_cell
+// Original rate law: RasGapActive * k_RasActiveRasGap * Ras_active^n_RasActiveRasGap / (KM_RasActiveRasGap^n_RasActiveRasGap + Ras_active^n_RasActiveRasGap)
+//   k_RasActiveRasGap = 1509.36, allowed 15.0936 to 150936
+//   n_RasActiveRasGap = 1, allowed 1 to 4  (Hill coefficient)
+//   KM_RasActiveRasGap = 1432410, allowed 14324.1 to 1.43241e+08
+// ----------------------------------------------------------------------------
+// @process P_c387db61ec
+// @kind curated
+// @source BIOMD0000000427:Ras_deactivation
+RasGapActive_cell in cell
+Ras_active_cell in cell
+Ras_cell in cell
+J: Ras_active_cell => Ras_cell; RasGapActive_cell * k_RasActiveRasGap * Ras_active_cell^n_RasActiveRasGap / (KM_RasActiveRasGap^n_RasActiveRasGap + Ras_active_cell^n_RasActiveRasGap)
+k_RasActiveRasGap = 1509.36
+n_RasActiveRasGap = 1
+KM_RasActiveRasGap = 1432410
+// @bounds k_RasActiveRasGap 15.0936 150936
+// @bounds n_RasActiveRasGap 1 4
+// @bounds KM_RasActiveRasGap 14324.1 1.43241e+08
+
+// ----------------------------------------------------------------------------
+// IGFR active degradation
+// From BIOMD0000000427, reaction IGFR_active_degradation
+// consumes IGFR_active_cell
+// Original rate law: gamma_IGFR * IGFR_active
+//   gamma_IGFR = 0.02, allowed 0.0002 to 2
+// ----------------------------------------------------------------------------
+// @process P_c9afbf2cf9
+// @kind curated
+// @source BIOMD0000000427:IGFR_active_degradation
+IGFR_active_cell in cell
+J: IGFR_active_cell => ; gamma_IGFR * IGFR_active_cell
+gamma_IGFR = 0.02
+// @bounds gamma_IGFR 0.0002 2
+
+// ----------------------------------------------------------------------------
+// Akt activation by PI3KCA
+// From BIOMD0000000427, reaction Akt_activationBy_PI3KCA
+// consumes AKT_cell; produces AKT_active_cell; influenced by PI3KCA_active_cell
+// Original rate law: PI3KCA_active * k_AKT_PI3K * AKT^n_AKT_PI3K / (KM_AKT_PI3K^n_AKT_PI3K + AKT^n_AKT_PI3K)
+//   k_AKT_PI3K = 0.0566279, allowed 0.000566279 to 5.66279
+//   n_AKT_PI3K = 1, allowed 1 to 4  (Hill coefficient)
+//   KM_AKT_PI3K = 653951, allowed 6539.51 to 6.53951e+07
+// ----------------------------------------------------------------------------
+// @process P_de5112119a
+// @kind curated
+// @source BIOMD0000000427:Akt_activationBy_PI3KCA
+AKT_active_cell in cell
+AKT_cell in cell
+PI3KCA_active_cell in cell
+J: AKT_cell => AKT_active_cell; PI3KCA_active_cell * k_AKT_PI3K * AKT_cell^n_AKT_PI3K / (KM_AKT_PI3K^n_AKT_PI3K + AKT_cell^n_AKT_PI3K)
+k_AKT_PI3K = 0.0566279
+n_AKT_PI3K = 1
+KM_AKT_PI3K = 653951
+// @bounds k_AKT_PI3K 0.000566279 5.66279
+// @bounds n_AKT_PI3K 1 4
+// @bounds KM_AKT_PI3K 6539.51 6.53951e+07

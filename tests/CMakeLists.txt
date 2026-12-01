@@ -12,7 +12,8 @@ add_executable(ensgen_tests
   test_config.cpp
   test_api.cpp
   test_expr.cpp
-  test_model.cpp)
+  test_model.cpp
+  test_library.cpp)
 # doctest is a system include, so newer compilers' warnings about its own code don't fail -Werror / /WX builds.
 target_include_directories(ensgen_tests SYSTEM PRIVATE ${doctest_SOURCE_DIR}/doctest)
 target_include_directories(ensgen_tests PRIVATE
@@ -20,6 +21,7 @@ target_include_directories(ensgen_tests PRIVATE
   ${PROJECT_BINARY_DIR}/generated)
 target_link_libraries(ensgen_tests PRIVATE ensgen_static)
 target_compile_definitions(ensgen_tests PRIVATE ENSGEN_TEST_TMPDIR="${CMAKE_CURRENT_BINARY_DIR}"
+  ENSGEN_TEST_DATADIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
   # Include the standard headers instead of forward-declaring std types (newer MSVC rejects the latter).
   DOCTEST_CONFIG_USE_STD_HEADERS)
 find_package(Threads REQUIRED)

@@ -31,6 +31,7 @@ set(ENSGEN_SOURCES
   src/api.cpp
   src/config.cpp
   src/expr.cpp
+  src/library.cpp
   src/model.cpp
 )
 
