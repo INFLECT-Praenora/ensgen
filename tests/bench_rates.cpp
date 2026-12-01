@@ -38,7 +38,7 @@ Model build() {
     std::vector<std::string> names;
     for (size_t i = 0; i < sizeof kBianconiSpecies / sizeof kBianconiSpecies[0]; ++i) {
         names.push_back(kBianconiSpecies[i]);
-        m.add_species(Species{names.back(), names.back(), 0, SpeciesKind::Observed, kBianconiInitial[i], 0, 0});
+        m.add_species(Species{names.back(), names.back(), 0, SpeciesKind::Observed, kBianconiInitial[i], 0, 0, ""});
     }
     std::vector<int> all(names.size());
     for (size_t i = 0; i < all.size(); ++i) all[i] = static_cast<int>(i);

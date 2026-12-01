@@ -31,7 +31,7 @@ std::shared_ptr<const std::vector<Compartment>> compartments() {
 
 Species sp(const std::string& entity, int comp, SpeciesKind kind = SpeciesKind::Observed, double init = 1.0) {
     const char* cname[] = {"blood", "tissue"};
-    return Species{entity + "_" + cname[comp], entity, comp, kind, init, 1e-3, 1e3};
+    return Species{entity + "_" + cname[comp], entity, comp, kind, init, 1e-3, 1e3, ""};
 }
 
 // Templates used to build test models (the same forms as the built-in library of spec section 5).

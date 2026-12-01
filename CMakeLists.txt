@@ -40,6 +40,9 @@ if(NOT SUNDIALS_FOUND)
   set(EXAMPLES_ENABLE_CXX OFF CACHE BOOL "" FORCE)
   set(EXAMPLES_INSTALL OFF CACHE BOOL "" FORCE)
   set(SUNDIALS_INDEX_SIZE 64 CACHE STRING "" FORCE)
+  # EnsGen doesn't use SUNDIALS' timers; skipping their check avoids a try_compile project whose
+  # cmake_minimum_required(3.0.2) CMake 4 rejects.
+  set(SUNDIALS_POSIX_TIMERS OFF CACHE BOOL "" FORCE)
   set(_ensgen_fetch_opts)
   if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.28)
     list(APPEND _ensgen_fetch_opts EXCLUDE_FROM_ALL)
