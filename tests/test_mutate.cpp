@@ -3,6 +3,7 @@
 #include "mutate.hpp"
 #include "rng.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <set>
