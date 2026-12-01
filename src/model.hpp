@@ -24,6 +24,7 @@ struct Species {
     SpeciesKind kind = SpeciesKind::Hidden;
     double initial = 0;
     double init_lower = 0, init_upper = 0;  // bounds of an evolvable initial value (log scale)
+    std::string identity;  // identity annotation URI carried over from a curated process (optional)
 };
 
 struct Parameter {
@@ -52,6 +53,7 @@ struct Multiplier {
 struct Reaction {
     std::string id;
     std::string origin;  // curated process id or anonymous template id
+    std::string source;  // provenance of a curated process, e.g. BIOMD0000000427:R5 (optional)
     std::vector<Stoich> consumed;
     std::vector<Stoich> produced;
     std::vector<int> influencing;  // species in the rate law that are neither consumed nor produced

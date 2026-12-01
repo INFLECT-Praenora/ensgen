@@ -309,15 +309,6 @@ uint32_t stack_depth(const std::vector<Instr>& code) {
     return static_cast<uint32_t>(best);
 }
 
-// Shortest decimal text that reads back as the same double.
-std::string number_text(double v) {
-    char buf[40];
-    for (int prec = 1; prec <= 17; ++prec) {
-        std::snprintf(buf, sizeof buf, "%.*g", prec, v);
-        if (std::strtod(buf, nullptr) == v) break;
-    }
-    return buf;
-}
 
 // Precedence levels for printing: 1 + -, 2 * /, 3 unary minus, 4 ^, 5 atom.
 int prec(const Node& n) {
@@ -335,7 +326,7 @@ void print(const Node& n, const std::vector<std::string>& sp, const std::vector<
         if (parens) out += ')';
     };
     switch (n.kind) {
-        case Node::Kind::Number: out += number_text(n.value); return;
+        case Node::Kind::Number: out += format_number(n.value); return;
         case Node::Kind::Species: out += sp.at(n.index); return;
         case Node::Kind::Param: out += pa.at(n.index); return;
         case Node::Kind::Unary:
@@ -374,6 +365,21 @@ void print(const Node& n, const std::vector<std::string>& sp, const std::vector<
 }
 
 }  // namespace
+
+std::string format_number(double v) {
+    char buf[40];
+    for (int prec = 1; prec <= 17; ++prec) {
+        std::snprintf(buf, sizeof buf, "%.*g", prec, v);
+        if (std::strtod(buf, nullptr) == v) break;
+    }
+    std::string shortest = buf;
+    if (v == std::floor(v) && std::fabs(v) < 1e15) {
+        // Integers in plain form (1000, not 1e+03) below 1e7, or whenever that is no longer.
+        std::snprintf(buf, sizeof buf, "%.0f", v);
+        if (std::fabs(v) < 1e7 || std::string(buf).size() <= shortest.size()) return buf;
+    }
+    return shortest;
+}
 
 double Program::eval(const double* species, const double* params, double* stack) const {
     double* sp = stack;  // points one past the top
@@ -446,6 +452,13 @@ bool Expression::parse_collecting_params(const std::string& text, const std::vec
     e.species_ = species;
     out = std::move(e);
     return true;
+}
+
+std::string node_to_string(const Node& n, const std::vector<std::string>& species,
+                           const std::vector<std::string>& params) {
+    std::string out;
+    print(n, species, params, out);
+    return out;
 }
 
 std::string Expression::to_string(const std::vector<std::string>& species,

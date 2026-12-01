@@ -47,6 +47,13 @@ struct Node {
     std::vector<std::shared_ptr<const Node>> args;  // Unary: 1, Binary: 2, Call: 1 or more
 };
 
+// Shortest decimal text that reads back as the same double; integers in plain form below 1e7 (1000, not 1e+03).
+std::string format_number(double v);
+
+// Infix text of a syntax (sub)tree, with the given names for its species and parameter operands.
+std::string node_to_string(const Node& n, const std::vector<std::string>& species,
+                           const std::vector<std::string>& params);
+
 struct ParseError {
     int column = 0;  // 1-based column in the expression text
     std::string message;

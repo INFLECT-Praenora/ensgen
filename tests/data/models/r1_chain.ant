@@ -1,0 +1,13 @@
+// R1-like: three-species linear chain A -> B -> C in one compartment.
+model ensgen_model
+  compartment cell = 1
+  species A_cell in cell = 10  // @species A observed 0.001 1000
+  species B_cell in cell = 0  // @species B observed 0 0
+  species C_cell in cell = 0  // @species C observed 0 0
+  // @reaction A_CONV
+  J1: A_cell => B_cell; J1_k*A_cell
+  // @reaction A_CONV
+  J2: B_cell => C_cell; J2_k*B_cell
+  J1_k = 0.5  // @bounds 1e-06 1e+07
+  J2_k = 0.2  // @bounds 1e-06 1e+07
+end

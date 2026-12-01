@@ -1,0 +1,145 @@
+// BIOMD0000000427 (Bianconi 2012) in EnsGen export form: 21 species, 22 reactions, one compartment.
+model ensgen_model
+  compartment cell = 1
+  species EGFR_active in cell = 8000  // @species EGFR_active observed 0 0
+  species D_SOS in cell = 120000  // @species D_SOS observed 0 0
+  species A_SOS in cell = 0  // @species A_SOS observed 0 0
+  species Raf in cell = 120000  // @species Raf observed 0 0
+  species Ras_active in cell = 0  // @species Ras_active observed 0 0
+  species Mek_active in cell = 0  // @species Mek_active observed 0 0
+  species ERK in cell = 600000  // @species ERK observed 0 0
+  species ERK_active in cell = 0  // @species ERK_active observed 0 0
+  species IGFR_active in cell = 800  // @species IGFR_active observed 0 0
+  species PI3KCA in cell = 120000  // @species PI3KCA observed 0 0
+  species PI3KCA_active in cell = 0  // @species PI3KCA_active observed 0 0
+  species AKT_active in cell = 0  // @species AKT_active observed 0 0
+  species AKT in cell = 600000  // @species AKT observed 0 0
+  species PP2A in cell = 120000  // @species PP2A observed 0 0
+  species Ras in cell = 120000  // @species Ras observed 0 0
+  species Raf_active in cell = 0  // @species Raf_active observed 0 0
+  species Mek in cell = 600000  // @species Mek observed 0 0
+  species RasGapActive in cell = 120000  // @species RasGapActive observed 0 0
+  species RafPP in cell = 120000  // @species RafPP observed 0 0
+  species P90RskInactive in cell = 120000  // @species P90RskInactive observed 0 0
+  species P90Rsk_Active in cell = 0  // @species P90Rsk_Active observed 0 0
+  // @reaction SOS_conformational_activation
+  // @source BIOMD0000000427:SOS_conformational_activation
+  SOS_conformational_activation: D_SOS + EGFR_active => A_SOS + EGFR_active; SOS_conformational_activation_k_SOS_E*EGFR_active*D_SOS^SOS_conformational_activation_n_SOS/(SOS_conformational_activation_KM_SOS_E^SOS_conformational_activation_n_SOS + D_SOS^SOS_conformational_activation_n_SOS)
+  // @reaction kRas_Activation
+  // @source BIOMD0000000427:kRas_Activation
+  kRas_Activation: A_SOS + Ras => Ras_active + A_SOS; A_SOS*kRas_Activation_k_Ras_SOS*Ras^kRas_Activation_n_Ras_SOS/(kRas_Activation_KM_Ras_SOS^kRas_Activation_n_Ras_SOS + Ras^kRas_Activation_n_Ras_SOS)
+  // @reaction EGFR_degradation
+  // @source BIOMD0000000427:EGFR_degradation
+  EGFR_degradation: EGFR_active => ; EGFR_degradation_gamma_EGFR*EGFR_active
+  // @reaction ERK_activationBy_Mek
+  // @source BIOMD0000000427:ERK_activationBy_Mek
+  ERK_activationBy_Mek: ERK + Mek_active => ERK_active + Mek_active; Mek_active*ERK_activationBy_Mek_k_ERK_MekActive*ERK/(ERK_activationBy_Mek_KM_ERK_MekActive + ERK)
+  // @reaction SOS_deactivationBy_P90
+  // @source BIOMD0000000427:SOS_deactivationBy_P90
+  SOS_deactivationBy_P90: P90Rsk_Active + A_SOS => D_SOS + P90Rsk_Active; P90Rsk_Active*SOS_deactivationBy_P90_k_D_SOS_P90Rsk*A_SOS^SOS_deactivationBy_P90_n_D_SOS/(SOS_deactivationBy_P90_KM_D_SOS_P90Rsk^SOS_deactivationBy_P90_n_D_SOS + A_SOS^SOS_deactivationBy_P90_n_D_SOS)
+  // @reaction SOS_activationBy_IGF
+  // @source BIOMD0000000427:SOS_activationBy_IGF
+  SOS_activationBy_IGF: IGFR_active + D_SOS => A_SOS + IGFR_active; IGFR_active*SOS_activationBy_IGF_k_A_SOS_I*D_SOS^SOS_activationBy_IGF_n_A_SOS_I/(SOS_activationBy_IGF_KM_A_SOS_I^SOS_activationBy_IGF_n_A_SOS_I + D_SOS^SOS_activationBy_IGF_n_A_SOS_I)
+  // @reaction PI3KCA_activationBy_IGF1R
+  // @source BIOMD0000000427:PI3KCA_activationBy_IGF1R
+  PI3KCA_activationBy_IGF1R: PI3KCA + IGFR_active => PI3KCA_active + IGFR_active; IGFR_active*PI3KCA_activationBy_IGF1R_k_PI3K_IGF1R*PI3KCA^PI3KCA_activationBy_IGF1R_n_PI3K_I/(PI3KCA_activationBy_IGF1R_KM_PI3K_IGF1R^PI3KCA_activationBy_IGF1R_n_PI3K_I + PI3KCA^PI3KCA_activationBy_IGF1R_n_PI3K_I)
+  // @reaction PI3KCA_activationBy_EGF
+  // @source BIOMD0000000427:PI3KCA_activationBy_EGF
+  PI3KCA_activationBy_EGF: PI3KCA + EGFR_active => PI3KCA_active + EGFR_active; EGFR_active*PI3KCA_activationBy_EGF_k_PI3K_EGF1R*EGFR_active*PI3KCA^PI3KCA_activationBy_EGF_n_PI3K_E/(PI3KCA_activationBy_EGF_KM_PI3K_EGF1R^PI3KCA_activationBy_EGF_n_PI3K_E + PI3KCA^PI3KCA_activationBy_EGF_n_PI3K_E)
+  // @reaction Akt_activationBy_PI3KCA
+  // @source BIOMD0000000427:Akt_activationBy_PI3KCA
+  Akt_activationBy_PI3KCA: AKT + PI3KCA_active => AKT_active + PI3KCA_active; PI3KCA_active*Akt_activationBy_PI3KCA_k_AKT_PI3K*AKT^Akt_activationBy_PI3KCA_n_AKT_PI3K/(Akt_activationBy_PI3KCA_KM_AKT_PI3K^Akt_activationBy_PI3KCA_n_AKT_PI3K + AKT^Akt_activationBy_PI3KCA_n_AKT_PI3K)
+  // @reaction Akt_deactivation
+  // @source BIOMD0000000427:Akt_deactivation
+  Akt_deactivation: AKT_active => AKT; Akt_deactivation_kd_AKT*AKT_active
+  // @reaction ERK_deactivationBy_PP2A
+  // @source BIOMD0000000427:ERK_deactivationBy_PP2A
+  ERK_deactivationBy_PP2A: ERK_active + PP2A => ERK + PP2A; PP2A*ERK_deactivationBy_PP2A_k_ERKactive_PP2A*ERK_active^ERK_deactivationBy_PP2A_n_ERKactive_PP2A/(ERK_deactivationBy_PP2A_KM_ERKactive_PP2A^ERK_deactivationBy_PP2A_n_ERKactive_PP2A + ERK_active^ERK_deactivationBy_PP2A_n_ERKactive_PP2A)
+  // @reaction PI3KCA_activationBy_kRas
+  // @source BIOMD0000000427:PI3KCA_activationBy_kRas
+  PI3KCA_activationBy_kRas: PI3KCA + Ras_active => PI3KCA_active + Ras_active; Ras_active*PI3KCA_activationBy_kRas_k_PI3K_Ras*PI3KCA^PI3KCA_activationBy_kRas_n_PI3K_Ras/(PI3KCA_activationBy_kRas_KM_PI3K_Ras^PI3KCA_activationBy_kRas_n_PI3K_Ras + PI3KCA^PI3KCA_activationBy_kRas_n_PI3K_Ras)
+  // @reaction Raf_activationBy_kRas
+  // @source BIOMD0000000427:Raf_activationBy_kRas
+  Raf_activationBy_kRas: Ras_active + Raf => Raf_active + Ras_active; Ras_active*Raf_activationBy_kRas_k_Raf_RasActive*Raf^Raf_activationBy_kRas_n_Raf_RasActive/(Raf_activationBy_kRas_KM_Raf_RasActive + Raf^Raf_activationBy_kRas_n_Raf_RasActive)
+  // @reaction Mek_activationBy_Raf
+  // @source BIOMD0000000427:Mek_activationBy_Raf
+  Mek_activationBy_Raf: Raf_active + Mek => Mek_active + Raf_active; Raf_active*Mek_activationBy_Raf_k_Mek_PP2A*Mek^Mek_activationBy_Raf_n_Mek_PP2A/(Mek_activationBy_Raf_KM_MekPP2A^Mek_activationBy_Raf_n_Mek_PP2A + Mek^Mek_activationBy_Raf_n_Mek_PP2A)
+  // @reaction Raf_deactivationBy_Akt
+  // @source BIOMD0000000427:Raf_deactivationBy_Akt
+  Raf_deactivationBy_Akt: AKT_active + Raf_active => Raf + AKT_active; AKT_active*Raf_deactivationBy_Akt_k_Raf_AKT*Raf_active^Raf_deactivationBy_Akt_n_Raf_AKT/(Raf_deactivationBy_Akt_KM_Raf_AKT^Raf_deactivationBy_Akt_n_Raf_AKT + Raf_active^Raf_deactivationBy_Akt_n_Raf_AKT)
+  // @reaction Ras_deactivation
+  // @source BIOMD0000000427:Ras_deactivation
+  Ras_deactivation: RasGapActive + Ras_active => Ras + RasGapActive; RasGapActive*Ras_deactivation_k_RasActiveRasGap*Ras_active^Ras_deactivation_n_RasActiveRasGap/(Ras_deactivation_KM_RasActiveRasGap^Ras_deactivation_n_RasActiveRasGap + Ras_active^Ras_deactivation_n_RasActiveRasGap)
+  // @reaction Mek_deactivation
+  // @source BIOMD0000000427:Mek_deactivation
+  Mek_deactivation: PP2A + Mek_active => Mek + PP2A; PP2A*Mek_deactivation_k_MekActivePP2A*Mek_active^Mek_deactivation_n_MekActivePP2A/(Mek_deactivation_KM_MekActivePP2A^Mek_deactivation_n_MekActivePP2A + Mek_active^Mek_deactivation_n_MekActivePP2A)
+  // @reaction IGFR_active_degradation
+  // @source BIOMD0000000427:IGFR_active_degradation
+  IGFR_active_degradation: IGFR_active => ; IGFR_active_degradation_gamma_IGFR*IGFR_active
+  // @reaction PI3KCA_deactivation
+  // @source BIOMD0000000427:PI3KCA_deactivation
+  PI3KCA_deactivation: PI3KCA_active => PI3KCA; PI3KCA_deactivation_kd_PI3K_a*PI3KCA_active
+  // @reaction Raf_deactivation
+  // @source BIOMD0000000427:Raf_deactivation
+  Raf_deactivation: RafPP + Raf_active => Raf + RafPP; RafPP*Raf_deactivation_k_RasActive_RafPP*Raf_active^Raf_deactivation_n_RasActive_RafPP/(Raf_deactivation_KM_RasActive_RafPP^Raf_deactivation_n_RasActive_RafPP + Raf_active^Raf_deactivation_n_RasActive_RafPP)
+  // @reaction P90_activationBy_ERK
+  // @source BIOMD0000000427:P90_activationBy_ERK
+  P90_activationBy_ERK: P90RskInactive + ERK_active => P90Rsk_Active + ERK_active; ERK_active*P90_activationBy_ERK_k_P90Rsk_ERKActive*P90RskInactive/(P90_activationBy_ERK_KM_P90Rsk_ERKActive + P90RskInactive)
+  // @reaction P90_deactivation
+  // @source BIOMD0000000427:P90_deactivation
+  P90_deactivation: P90Rsk_Active => P90RskInactive; P90_deactivation_kd_P90Rsk*P90Rsk_Active
+  SOS_conformational_activation_k_SOS_E = 694.731  // @bounds 6.94731 69473.1
+  SOS_conformational_activation_n_SOS = 1.0  // @bounds 0.01 100.0
+  SOS_conformational_activation_KM_SOS_E = 6086070.0  // @bounds 60860.7 608607000.0
+  kRas_Activation_k_Ras_SOS = 32.344  // @bounds 0.32344 3234.4
+  kRas_Activation_n_Ras_SOS = 1.0  // @bounds 0.01 100.0
+  kRas_Activation_KM_Ras_SOS = 35954.3  // @bounds 359.543 3595430.0000000005
+  EGFR_degradation_gamma_EGFR = 0.02  // @bounds 0.0002 2.0
+  ERK_activationBy_Mek_k_ERK_MekActive = 9.85367  // @bounds 0.09853669999999999 985.367
+  ERK_activationBy_Mek_KM_ERK_MekActive = 1007340.0  // @bounds 10073.4 100734000.0
+  SOS_deactivationBy_P90_k_D_SOS_P90Rsk = 161197.0  // @bounds 1611.97 16119700.0
+  SOS_deactivationBy_P90_n_D_SOS = 1.0  // @bounds 0.01 100.0
+  SOS_deactivationBy_P90_KM_D_SOS_P90Rsk = 896896.0  // @bounds 8968.96 89689600.0
+  SOS_activationBy_IGF_k_A_SOS_I = 500.0  // @bounds 5.0 50000.0
+  SOS_activationBy_IGF_n_A_SOS_I = 1.0  // @bounds 0.01 100.0
+  SOS_activationBy_IGF_KM_A_SOS_I = 100000.0  // @bounds 1000.0 10000000.0
+  PI3KCA_activationBy_IGF1R_k_PI3K_IGF1R = 10.6737  // @bounds 0.106737 1067.3700000000001
+  PI3KCA_activationBy_IGF1R_n_PI3K_I = 1.0  // @bounds 0.01 100.0
+  PI3KCA_activationBy_IGF1R_KM_PI3K_IGF1R = 184912.0  // @bounds 1849.12 18491200.0
+  PI3KCA_activationBy_EGF_k_PI3K_EGF1R = 10.6737  // @bounds 0.106737 1067.3700000000001
+  PI3KCA_activationBy_EGF_n_PI3K_E = 1.0  // @bounds 0.01 100.0
+  PI3KCA_activationBy_EGF_KM_PI3K_EGF1R = 184912.0  // @bounds 1849.12 18491200.0
+  Akt_activationBy_PI3KCA_k_AKT_PI3K = 0.0566279  // @bounds 0.000566279 5.66279
+  Akt_activationBy_PI3KCA_n_AKT_PI3K = 1.0  // @bounds 0.01 100.0
+  Akt_activationBy_PI3KCA_KM_AKT_PI3K = 653951.0  // @bounds 6539.51 65395100.0
+  Akt_deactivation_kd_AKT = 0.005  // @bounds 5e-05 0.5
+  ERK_deactivationBy_PP2A_k_ERKactive_PP2A = 8.8912  // @bounds 0.08891199999999999 889.12
+  ERK_deactivationBy_PP2A_n_ERKactive_PP2A = 1.0  // @bounds 0.01 100.0
+  ERK_deactivationBy_PP2A_KM_ERKactive_PP2A = 3496490.0  // @bounds 34964.9 349649000.0
+  PI3KCA_activationBy_kRas_k_PI3K_Ras = 0.0771067  // @bounds 0.000771067 7.71067
+  PI3KCA_activationBy_kRas_n_PI3K_Ras = 1.0  // @bounds 0.01 100.0
+  PI3KCA_activationBy_kRas_KM_PI3K_Ras = 272056.0  // @bounds 2720.56 27205600.0
+  Raf_activationBy_kRas_k_Raf_RasActive = 0.884096  // @bounds 0.00884096 88.4096
+  Raf_activationBy_kRas_n_Raf_RasActive = 1.0  // @bounds 0.01 100.0
+  Raf_activationBy_kRas_KM_Raf_RasActive = 62464.6  // @bounds 624.646 6246460.0
+  Mek_activationBy_Raf_k_Mek_PP2A = 185.759  // @bounds 1.8575899999999999 18575.899999999998
+  Mek_activationBy_Raf_n_Mek_PP2A = 1.0  // @bounds 0.01 100.0
+  Mek_activationBy_Raf_KM_MekPP2A = 4768350.0  // @bounds 47683.5 476835000.0
+  Raf_deactivationBy_Akt_k_Raf_AKT = 15.1212  // @bounds 0.151212 1512.12
+  Raf_deactivationBy_Akt_n_Raf_AKT = 1.0  // @bounds 0.01 100.0
+  Raf_deactivationBy_Akt_KM_Raf_AKT = 119355.0  // @bounds 1193.55 11935500.0
+  Ras_deactivation_k_RasActiveRasGap = 1509.36  // @bounds 15.093599999999999 150936.0
+  Ras_deactivation_n_RasActiveRasGap = 1.0  // @bounds 0.01 100.0
+  Ras_deactivation_KM_RasActiveRasGap = 1432410.0  // @bounds 14324.1 143241000.0
+  Mek_deactivation_k_MekActivePP2A = 2.83243  // @bounds 0.0283243 283.243
+  Mek_deactivation_n_MekActivePP2A = 1.0  // @bounds 0.01 100.0
+  Mek_deactivation_KM_MekActivePP2A = 518753.0  // @bounds 5187.53 51875300.0
+  IGFR_active_degradation_gamma_IGFR = 0.02  // @bounds 0.0002 2.0
+  PI3KCA_deactivation_kd_PI3K_a = 0.005  // @bounds 5e-05 0.5
+  Raf_deactivation_k_RasActive_RafPP = 0.126329  // @bounds 0.00126329 12.6329
+  Raf_deactivation_n_RasActive_RafPP = 1.0  // @bounds 0.01 100.0
+  Raf_deactivation_KM_RasActive_RafPP = 1061.71  // @bounds 10.6171 106171.0
+  P90_activationBy_ERK_k_P90Rsk_ERKActive = 0.0213697  // @bounds 0.000213697 2.13697
+  P90_activationBy_ERK_KM_P90Rsk_ERKActive = 763523.0  // @bounds 7635.23 76352300.0
+  P90_deactivation_kd_P90Rsk = 0.005  // @bounds 5e-05 0.5
+end

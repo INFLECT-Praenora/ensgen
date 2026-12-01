@@ -1,0 +1,35 @@
+// Every other template form: logistic growth, dimerisation, binding, bimolecular removal, proliferation,
+// reversible conversion, across two compartments of volume 1 and 2.5.
+model ensgen_model
+  compartment c1 = 1
+  compartment c2 = 2.5
+  species X_c1 in c1 = 0.5  // @species X observed 0.001 1000
+  species X_c2 in c2 = 0.1  // @species X hidden 0.001 1000
+  species Y_c1 in c1 = 2  // @species Y observed 0.001 1000
+  species Z_c1 in c1 = 0  // @species Z observed 0 0
+  species D_c2 in c2 = 0  // @species D hidden 0 0
+  species K_c1 in c1 = 0.3  // @species K observed 0.001 1000
+  // @reaction A_LOGIST
+  J1: X_c1 => 2 X_c1; J1_k*X_c1*(1 - X_c1/J1_Xmax)
+  // @reaction A_BIND
+  J2: X_c1 + Y_c1 => Z_c1; J2_k*X_c1*Y_c1
+  // @reaction A_KILL
+  J3: Y_c1 => ; J3_k*Y_c1*K_c1
+  // @reaction A_EXCH
+  J4: X_c1 => X_c2; c1*(J4_k*(X_c1 - X_c2))
+  // @reaction A_DIM
+  J5: 2 X_c2 => D_c2; c2*(J5_k*X_c2^2)
+  // @reaction A_PROLIF
+  J6: K_c1 => 2 K_c1; J6_k*K_c1
+  // @reaction A_REVCONV
+  J7: Z_c1 => K_c1; J7_k1*Z_c1 - J7_k2*K_c1
+  J1_k = 0.8  // @bounds 1e-06 1e+07
+  J1_Xmax = 5  // @bounds 1e-06 1e+07
+  J2_k = 0.1  // @bounds 1e-06 1e+07
+  J3_k = 0.2  // @bounds 1e-06 1e+07
+  J4_k = 0.3  // @bounds 1e-06 1e+07
+  J5_k = 0.6  // @bounds 1e-06 1e+07
+  J6_k = 0.05  // @bounds 1e-06 1e+07
+  J7_k1 = 0.4  // @bounds 1e-06 1e+07
+  J7_k2 = 0.1  // @bounds 1e-06 1e+07
+end

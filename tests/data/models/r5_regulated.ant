@@ -1,0 +1,38 @@
+// R5-like: saturating and regulated kinetics (Michaelis-Menten, reversible MM, activation, inhibition, linear).
+model ensgen_model
+  compartment cell = 1
+  species S_cell in cell = 8  // @species S observed 0.001 1000
+  species P_cell in cell = 0.5  // @species P observed 0.001 1000
+  species Q_cell in cell = 0.1  // @species Q observed 0.001 1000
+  species E_cell in cell = 1  // @species E hidden 0.001 1000
+  species I_cell in cell = 0.2  // @species I hidden 0.001 1000
+  // @reaction A_MM
+  // @multiplier act M_ACT E_cell
+  // @multiplier inh M_INH Q_cell
+  J1: S_cell => P_cell; (J1_Vm*S_cell/(J1_Km + S_cell))*(E_cell^J1_m1_h/(J1_m1_K^J1_m1_h + E_cell^J1_m1_h))*(1/(1 + (Q_cell/J1_m2_K)^J1_m2_h))
+  // @reaction A_MMREV
+  J2: P_cell => Q_cell; J2_Vm*(P_cell - Q_cell/J2_Keq)/(J2_Km*(1 + P_cell/J2_Km + Q_cell/J2_Kmp))
+  // @reaction A_DEG
+  // @multiplier lin M_LIN E_cell
+  J3: Q_cell => ; (J3_kd*Q_cell)*(E_cell)
+  // @reaction A_SYN
+  // @multiplier inh M_INH I_cell
+  J4: => S_cell; (J4_k0)*(1/(1 + (I_cell/J4_m1_K)^J4_m1_h))
+  // @reaction A_CONV
+  J5: I_cell => E_cell; J5_k*I_cell
+  J1_Vm = 2  // @bounds 1e-06 1e+07
+  J1_Km = 3  // @bounds 1e-06 1e+07
+  J1_m1_h = 1.5  // @bounds 1 4
+  J1_m1_K = 0.8  // @bounds 1e-06 1e+07
+  J1_m2_K = 2  // @bounds 1e-06 1e+07
+  J1_m2_h = 3  // @bounds 1 4
+  J2_Vm = 1.2  // @bounds 1e-06 1e+07
+  J2_Keq = 2.5  // @bounds 1e-06 1e+07
+  J2_Km = 0.7  // @bounds 1e-06 1e+07
+  J2_Kmp = 1.1  // @bounds 1e-06 1e+07
+  J3_kd = 0.3  // @bounds 1e-06 1e+07
+  J4_k0 = 0.9  // @bounds 1e-06 1e+07
+  J4_m1_K = 0.5  // @bounds 1e-06 1e+07
+  J4_m1_h = 2  // @bounds 1 4
+  J5_k = 0.05  // @bounds 1e-06 1e+07
+end

@@ -1,0 +1,30 @@
+// R3-like: blood (volume 5) and tissue (volume 0.5), transport both ways, a hidden species, an activated synthesis.
+model ensgen_model
+  compartment blood = 5
+  compartment tissue = 0.5
+  species Drug_blood in blood = 20  // @species Drug observed 0.001 1000
+  species Drug_tissue in tissue = 0  // @species Drug hidden 0 0
+  species Cyt_tissue in tissue = 1  // @species Cyt observed 0.001 1000
+  species Rec_tissue in tissue = 2  // @species Rec hidden 0.001 1000
+  // @reaction A_TRANS
+  J1: Drug_blood => Drug_tissue; blood*(J1_k*Drug_blood)
+  // @reaction A_TRANS
+  J2: Drug_tissue => Drug_blood; tissue*(J2_k*Drug_tissue)
+  // @reaction A_DEG
+  J3: Drug_blood => ; blood*(J3_kd*Drug_blood)
+  // @reaction A_SYN
+  // @multiplier act M_ACT Drug_tissue
+  J4: => Cyt_tissue; tissue*(J4_k0)*(Drug_tissue^J4_m1_h/(J4_m1_K^J4_m1_h + Drug_tissue^J4_m1_h))
+  // @reaction A_DEG
+  J5: Cyt_tissue => ; tissue*(J5_kd*Cyt_tissue)
+  // @reaction A_EXCH
+  J6: Cyt_tissue => Rec_tissue; tissue*(J6_k*(Cyt_tissue - Rec_tissue))
+  J1_k = 0.3  // @bounds 1e-06 1e+07
+  J2_k = 0.8  // @bounds 1e-06 1e+07
+  J3_kd = 0.05  // @bounds 1e-06 1e+07
+  J4_k0 = 2  // @bounds 1e-06 1e+07
+  J4_m1_h = 2  // @bounds 1 4
+  J4_m1_K = 1.5  // @bounds 1e-06 1e+07
+  J5_kd = 0.4  // @bounds 1e-06 1e+07
+  J6_k = 0.25  // @bounds 1e-06 1e+07
+end

@@ -13,7 +13,9 @@ add_executable(ensgen_tests
   test_api.cpp
   test_expr.cpp
   test_model.cpp
-  test_library.cpp)
+  test_library.cpp
+  test_engine.cpp
+  test_export.cpp)
 # doctest is a system include, so newer compilers' warnings about its own code don't fail -Werror / /WX builds.
 target_include_directories(ensgen_tests SYSTEM PRIVATE ${doctest_SOURCE_DIR}/doctest)
 target_include_directories(ensgen_tests PRIVATE
@@ -51,3 +53,9 @@ target_include_directories(bench_rates PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(bench_rates PRIVATE ensgen_static)
 ensgen_warnings(bench_rates)
 add_test(NAME bench_rates COMMAND bench_rates)
+
+# Test tool for the Python cross-checks: canonical export and simulation of a model file.
+add_executable(ensgen_sim tools/ensgen_sim.cpp)
+target_include_directories(ensgen_sim PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(ensgen_sim PRIVATE ensgen_static)
+ensgen_warnings(ensgen_sim)

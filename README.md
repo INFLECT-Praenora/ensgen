@@ -15,7 +15,7 @@ changes as we learn what works.
 | M0 | Project skeleton, CI, configuration store, C API stubs | done |
 | M1 | Expression compiler and model data structure | done |
 | M2 | Process-library parser | done |
-| M3 | ODE engine (CVODE), Antimony export | not started |
+| M3 | ODE engine (CVODE), Antimony export | done |
 | M4 | Data store and fitness | not started |
 | M5 | Mutation operators and a single run | not started |
 | M6 | Speciation, full run, optional Levenberg–Marquardt | not started |
@@ -54,6 +54,31 @@ placeholder species. plbuild always writes both.
 python tests/crosscheck/check_library_tellurium.py tests/data/*.ant
 ```
 
+## ODE engine and model export
+
+The right-hand side follows spec section 6: each reaction's rate is a concentration per time in its compartment
+(the compartment of its first consumed species, else its first produced one), converted to an amount with that
+compartment's volume and back to a concentration with each species' volume. CVODE integrates it (BDF, dense
+solver, CVODE's own difference-quotient Jacobian). Each worker keeps one CVODE instance and reuses it; a simulation
+fails (fitness +inf) on a CVODE error, more than `integrator.max_steps` steps, NaN or Inf, or a concentration
+below -10 x `integrator.atol`, checked at every step and output time.
+
+Each model exports as Antimony that loads in Tellurium (spec section 12). Rate laws are written in amount per time:
+the volume factor appears where the compartment volume isn't 1 or the reaction crosses compartments, and
+multipliers are written inline. `// @...` comments carry what Antimony can't (origin, provenance, multipliers,
+bounds, observed or hidden), so an export reads back into the same model; export, read and export again gives the
+same text. Example: [`tests/data/models/r3_two_compartments.ant`](tests/data/models/r3_two_compartments.ant).
+
+`tests/crosscheck/check_models_roadrunner.py` compares EnsGen's trajectories of the test models with
+libRoadRunner running their exports (needs `pip install tellurium`; `ensgen_sim` is built with the tests):
+
+```
+python tests/crosscheck/check_models_roadrunner.py build/bin/Debug/ensgen_sim tests/data/models/*.ant
+```
+
+The test models stand in for the spec's reference problems R1, R3 and R5, which aren't defined in detail yet,
+plus BIOMD0000000427 and a model using every other template form. R2 and R4 are still to come.
+
 ## Performance baseline (M1)
 
 `bench_rates` times one evaluation of every reaction rate, which the ODE right-hand side does on each call. The
@@ -68,8 +93,9 @@ Most of the time goes to `pow`: 427's Hill-type rate laws raise species to a par
 
 ## Build and test
 
-Needs CMake 3.20 or later and a C++17 compiler (GCC, Clang or MSVC 2022). The test framework (doctest) is downloaded
-at configure time.
+Needs CMake 3.20 or later and a C++17 compiler (GCC, Clang or MSVC 2022). SUNDIALS 5.7.0 (CVODE) and the test
+framework (doctest) are downloaded at configure time and checked against their SHA-256; to use an installed
+SUNDIALS 5.x instead, pass `-DSUNDIALS_DIR=<install>/lib/cmake/sundials`.
 
 ```
 cmake -S . -B build
