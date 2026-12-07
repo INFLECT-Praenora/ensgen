@@ -111,6 +111,7 @@ TEST_CASE("property: 10,000 random mutations on random models always give a vali
     for (bool from_data : {true, false}) {
         MutationSettings s = small_limits();
         s.structural_prob = 0.6;
+        s.weights[6] = 1;  // rebind
         s.observed_from_data = from_data;
         MutationContext ctx = context(s);
         Rng rng(from_data ? 1 : 2);

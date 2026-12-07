@@ -13,21 +13,23 @@
 namespace ensgen {
 
 struct MutationSettings {
-    double structural_prob = 0.1;     // mutate.structural.prob
-    double per_param_prob = 0.3;      // mutate.param.per_param_prob
+    double structural_prob = 0.3;     // mutate.structural.prob
+    double per_param_prob = 0.1;      // mutate.param.per_param_prob
     double param_scale = 0.2;         // mutate.param.scale
     double curated_fraction = 0.5;    // mutate.curated_fraction
     double new_hidden_prob = 0.2;     // mutate.new_hidden_species.prob
     // Operator weights, in the order of enum Operator (structural operators only).
-    double weights[6] = {1, 1, 1, 1, 1, 0.5};
+    double weights[7] = {1, 2, 1, 1, 1, 0.5, 1};  // ..., mutate.add_transport.weight, mutate.rebind.weight
     int max_reactions = 30;           // network.max_reactions
     int max_hidden = 5;               // network.max_hidden_species
     int init_reactions = 6;           // init.reactions
+    double new_param_span = 1;        // mutate.new_param.span: a new anonymous parameter starts log-uniform within
+                                      // its library value x 10^(+-span) (0: within its bounds, as in the spec)
     bool observed_from_data = true;   // init.observed_from_data: observed initial values are not evolved
 };
 MutationSettings mutation_settings(const Config& c);
 
-enum class Operator { AddReaction, RemoveReaction, ChangeRateLaw, AddRegulator, RemoveRegulator, AddTransport, Parameters };
+enum class Operator { AddReaction, RemoveReaction, ChangeRateLaw, AddRegulator, RemoveRegulator, AddTransport, Rebind, Parameters };
 const char* operator_name(Operator op);
 
 // Everything mutation needs that doesn't change during a run: the process library sorted by use, the

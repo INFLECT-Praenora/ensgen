@@ -31,6 +31,8 @@ MutationSettings mutation_settings(const Config& c) {
                         "mutate.change_ratelaw.weight", "mutate.add_regulator.weight",
                         "mutate.remove_regulator.weight", "mutate.add_transport.weight"};
     for (int k = 0; k < 6; ++k) s.weights[k] = d(w[k]);
+    s.weights[6] = d("mutate.rebind.weight");
+    s.new_param_span = d("mutate.new_param.span");
     s.max_reactions = i("network.max_reactions");
     s.max_hidden = i("network.max_hidden_species");
     s.init_reactions = i("init.reactions");
@@ -46,6 +48,7 @@ const char* operator_name(Operator op) {
         case Operator::AddRegulator: return "add regulator";
         case Operator::RemoveRegulator: return "remove regulator";
         case Operator::AddTransport: return "add transport";
+        case Operator::Rebind: return "rebind";
         case Operator::Parameters: return "parameters";
     }
     return "?";
@@ -126,9 +129,17 @@ int new_hidden(Model& m, const MutationContext& ctx, Rng& rng, int comp) {
     return add_hidden(m, ctx, rng, entity + "_" + m.compartments()[static_cast<size_t>(comp)].name, entity, comp);
 }
 
-std::vector<ParamValue> random_values(const ProcessEntry& e, Rng& rng) {
+std::vector<ParamValue> random_values(const ProcessEntry& e, Rng& rng, double span = 0) {
     std::vector<ParamValue> v;
-    for (const auto& p : e.params) v.push_back({rng.log_uniform(p.lower, p.upper), p.lower, p.upper});
+    for (const auto& p : e.params) {
+        double lo = p.lower, hi = p.upper;
+        if (span > 0 && p.value_given && p.value > 0) {
+            lo = std::max(lo, p.value * std::pow(10.0, -span));
+            hi = std::min(hi, p.value * std::pow(10.0, span));
+            if (!(hi >= lo)) lo = p.lower, hi = p.upper;
+        }
+        v.push_back({rng.log_uniform(lo, hi), p.lower, p.upper});
+    }
     return v;
 }
 
@@ -210,7 +221,7 @@ bool add_anonymous(Model& m, const MutationContext& ctx, Rng& rng, int must) {
     std::vector<Stoich> consumed, produced;
     for (const auto& c : e.consumed) consumed.push_back({bind[static_cast<size_t>(c.slot)], c.coeff});
     for (const auto& c : e.produced) produced.push_back({bind[static_cast<size_t>(c.slot)], c.coeff});
-    m.add_reaction(next_reaction_id(m), e.id, e.rate, bind, consumed, produced, random_values(e, rng));
+    m.add_reaction(next_reaction_id(m), e.id, e.rate, bind, consumed, produced, random_values(e, rng, ctx.settings().new_param_span));
     return !last_is_duplicate(m);
 }
 
@@ -258,7 +269,7 @@ bool op_change_ratelaw(Model& m, const MutationContext& ctx, Rng& rng) {
     }
     for (size_t i = 0; i < e.influencing.size(); ++i) slots[static_cast<size_t>(e.influencing[i])] = r.influencing[i];
     if (std::find(slots.begin(), slots.end(), -1) != slots.end()) return false;
-    m.replace_rate(j, e.id, e.rate, slots, consumed, produced, random_values(e, rng));
+    m.replace_rate(j, e.id, e.rate, slots, consumed, produced, random_values(e, rng, ctx.settings().new_param_span));
     // The new rate law must not duplicate another reaction.
     const std::string sig = reaction_signature(m, m.reactions[static_cast<size_t>(j)]);
     for (size_t k = 0; k < m.reactions.size(); ++k)
@@ -281,7 +292,7 @@ bool op_add_regulator(Model& m, const MutationContext& ctx, Rng& rng) {
     }
     if (candidates.empty()) return false;
     const int s = candidates[static_cast<size_t>(rng.index(candidates.size()))];
-    m.add_multiplier(j, e.multiplier, e.id, e.rate, s, random_values(e, rng));
+    m.add_multiplier(j, e.multiplier, e.id, e.rate, s, random_values(e, rng, ctx.settings().new_param_span));
     return true;
 }
 
@@ -313,8 +324,47 @@ bool op_add_transport(Model& m, const MutationContext& ctx, Rng& rng) {
     slots[static_cast<size_t>(e.consumed[0].slot)] = s;
     slots[static_cast<size_t>(e.produced[0].slot)] = t;
     m.add_reaction(next_reaction_id(m), e.id, e.rate, slots, {{s, e.consumed[0].coeff}}, {{t, e.produced[0].coeff}},
-                   random_values(e, rng));
+                   random_values(e, rng, ctx.settings().new_param_span));
     return !last_is_duplicate(m);
+}
+
+// Moves one role of an anonymous (non-transport) reaction to another species of the same compartment, or to a new
+// hidden species; template and parameter values stay.
+bool op_rebind(Model& m, const MutationContext& ctx, Rng& rng) {
+    std::vector<int> candidates;
+    for (size_t j = 0; j < m.reactions.size(); ++j) {
+        const ProcessEntry* e = ctx.entry(m.reactions[j].origin);
+        if (e && std::find(ctx.anonymous.begin(), ctx.anonymous.end(), e) != ctx.anonymous.end() &&
+            !m.reactions[j].slots.empty())
+            candidates.push_back(static_cast<int>(j));
+    }
+    if (candidates.empty()) return false;
+    const int j = candidates[static_cast<size_t>(rng.index(candidates.size()))];
+    const Reaction r = m.reactions[static_cast<size_t>(j)];
+    const size_t k = static_cast<size_t>(rng.index(r.slots.size()));
+    const int old = r.slots[k];
+    const int comp = m.species[static_cast<size_t>(old)].compartment;
+    std::vector<int> pool;
+    for (size_t s = 0; s < m.species.size(); ++s)
+        if (m.species[s].compartment == comp && std::find(r.slots.begin(), r.slots.end(), static_cast<int>(s)) == r.slots.end())
+            pool.push_back(static_cast<int>(s));
+    int nw;
+    if (pool.empty() || rng.chance(ctx.settings().new_hidden_prob))
+        nw = new_hidden(m, ctx, rng, comp);
+    else
+        nw = pool[static_cast<size_t>(rng.index(pool.size()))];
+    auto map = [&](int s) { return s == old ? nw : s; };
+    std::vector<int> slots;
+    for (int s : r.slots) slots.push_back(map(s));
+    std::vector<Stoich> consumed, produced;
+    for (const auto& c : r.consumed) consumed.push_back({map(c.species), c.coeff});
+    for (const auto& c : r.produced) produced.push_back({map(c.species), c.coeff});
+    std::vector<ParamValue> values;
+    for (int p : r.params)
+        values.push_back({m.param_values[static_cast<size_t>(p)], m.params[static_cast<size_t>(p)].lower,
+                          m.params[static_cast<size_t>(p)].upper});
+    m.replace_rate(j, r.origin, r.rate, slots, consumed, produced, values);
+    return true;
 }
 
 }  // namespace
@@ -400,6 +450,7 @@ bool apply_operator(Model& m, Operator op, const MutationContext& ctx, Rng& rng,
         case Operator::AddRegulator: ok = op_add_regulator(c, ctx, rng); break;
         case Operator::RemoveRegulator: ok = op_remove_regulator(c, rng); break;
         case Operator::AddTransport: ok = op_add_transport(c, ctx, rng); break;
+        case Operator::Rebind: ok = op_rebind(c, ctx, rng); break;
         case Operator::Parameters: mutate_parameters(c, ctx, rng); ok = true; break;
     }
     if (!ok) return false;
@@ -429,7 +480,7 @@ void mutate_parameters(Model& m, const MutationContext& ctx, Rng& rng) {
 
 Operator mutate(Model& m, const MutationContext& ctx, Rng& rng) {
     if (rng.chance(ctx.settings().structural_prob)) {
-        std::vector<double> w(ctx.settings().weights, ctx.settings().weights + 6);
+        std::vector<double> w(ctx.settings().weights, ctx.settings().weights + 7);
         for (int attempt = 0; attempt < 20; ++attempt) {
             int k = rng.weighted(w);
             if (k < 0) break;

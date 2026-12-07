@@ -51,8 +51,8 @@ int main(void) {
     check(ens_get_int(h, "ensemble.size", &n) == ENS_OK && n == 12, "ens_get_int");
     check(ens_set_double(h, "fitness.threshold", 0.75) == ENS_OK, "ens_set_double");
     check(ens_get_double(h, "fitness.threshold", &d) == ENS_OK && d == 0.75, "ens_get_double");
-    check(ens_set_bool(h, "lm.enabled", 1) == ENS_OK, "ens_set_bool");
-    check(ens_get_bool(h, "lm.enabled", &b) == ENS_OK && b == 1, "ens_get_bool");
+    check(ens_set_bool(h, "init.observed_from_data", 0) == ENS_OK, "ens_set_bool");
+    check(ens_get_bool(h, "init.observed_from_data", &b) == ENS_OK && b == 0, "ens_get_bool");
     check(ens_set_string(h, "log.level", "info") == ENS_OK, "ens_set_string");
     check(ens_get_string(h, "log.level", &s) == ENS_OK && s && strcmp(s, "info") == 0, "ens_get_string");
     ens_free(s);

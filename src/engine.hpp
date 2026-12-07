@@ -3,6 +3,7 @@
 
 #include "model.hpp"
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -14,8 +15,8 @@ namespace ensgen {
 void ode_rhs(const Model& m, const double* conc, double* dcdt, double* rates, double* stack);
 
 struct SimOptions {
-    double rtol = 1e-6;    // integrator.rtol
-    double atol = 1e-9;    // integrator.atol
+    double rtol = 1e-4;    // integrator.rtol
+    double atol = 1e-7;    // integrator.atol
     long max_steps = 5000; // integrator.max_steps: step budget for the whole simulation
 };
 
@@ -26,6 +27,7 @@ enum class SimStatus {
     Negative,     // a concentration below -10 x atol
     SolverError,  // any other CVODE failure (error test or convergence failures, step size underflow)
     BadInput,     // times not increasing, or the first time before t0
+    Stopped,      // the caller's on_output returned false
 };
 const char* sim_status_name(SimStatus s);
 
@@ -49,8 +51,11 @@ public:
     // Integrates from t0 with initial concentrations y0 (one per species) and writes the state at each of
     // `times` (increasing, >= t0) into out, row-major times x species. A time equal to t0 gives y0.
     // BDF, dense direct solver, CVODE's difference-quotient Jacobian.
+    // on_output (optional) is called with the index of each output time once its row is written; returning false
+    // stops the simulation (status Stopped).
     SimResult simulate(const Model& m, const std::vector<double>& y0, double t0, const std::vector<double>& times,
-                       std::vector<double>& out, const SimOptions& opt);
+                       std::vector<double>& out, const SimOptions& opt,
+                       const std::function<bool(size_t)>& on_output = {});
 
     // Number of times CVODE memory was created (for tests of reuse).
     int creations() const;

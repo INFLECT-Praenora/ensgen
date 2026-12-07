@@ -30,6 +30,7 @@ const char* sim_status_name(SimStatus s) {
         case SimStatus::Negative: return "negative concentration";
         case SimStatus::SolverError: return "solver error";
         case SimStatus::BadInput: return "bad input";
+        case SimStatus::Stopped: return "stopped";
     }
     return "?";
 }
@@ -81,7 +82,8 @@ Integrator::~Integrator() = default;
 int Integrator::creations() const { return impl_->creations; }
 
 SimResult Integrator::simulate(const Model& m, const std::vector<double>& y0, double t0,
-                               const std::vector<double>& times, std::vector<double>& out, const SimOptions& opt) {
+                               const std::vector<double>& times, std::vector<double>& out, const SimOptions& opt,
+                               const std::function<bool(size_t)>& on_output) {
     SimResult res;
     const long n = static_cast<long>(m.species.size());
     const size_t nt = times.size();
@@ -107,11 +109,18 @@ SimResult Integrator::simulate(const Model& m, const std::vector<double>& y0, do
     if ((res.status = check_state(y0.data())) != SimStatus::Ok) return res;
 
     size_t next = 0;
+    bool stop = false;
     auto emit = [&](const double* c) {
         std::copy(c, c + n, out.begin() + static_cast<std::ptrdiff_t>(next * static_cast<size_t>(n)));
+        if (on_output && !on_output(next)) stop = true;
         ++next;
     };
-    while (next < nt && times[next] == t0) emit(y0.data());
+    while (next < nt && times[next] == t0 && !stop) emit(y0.data());
+    if (stop) {
+        res.status = SimStatus::Stopped;
+        res.t_fail = t0;
+        return res;
+    }
     if (next == nt || n == 0) return res;
 
     Impl& p = *impl_;
@@ -182,6 +191,7 @@ SimResult Integrator::simulate(const Model& m, const std::vector<double>& y0, do
                 if (s != SimStatus::Ok) return fail(s, times[next]);
                 emit(ci);
             }
+            if (stop) return fail(SimStatus::Stopped, times[next - 1]);
         }
         SimStatus s = check_state(c);
         if (s != SimStatus::Ok) return fail(s, tret);

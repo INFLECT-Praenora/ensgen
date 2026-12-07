@@ -25,40 +25,41 @@ struct Expected {
 const std::vector<Expected> kSpecKeys = {
     {"ensemble.size", T::Int, 20, nullptr},
     {"ensemble.max_failed_runs", T::Int, 100, nullptr},
-    {"run.max_generations", T::Int, 2000, nullptr},
-    {"run.resume_max_generations", T::Int, 2000, nullptr},  // = run.max_generations
-    {"population.size", T::Int, 100, nullptr},
+    {"run.max_generations", T::Int, 10000, nullptr},
+    {"run.resume_max_generations", T::Int, 10000, nullptr},  // = run.max_generations
+    {"population.size", T::Int, 50, nullptr},  // spec 100, lowered for R2 (README)
     {"init.mode", T::String, 0, "random"},
     {"init.reactions", T::Int, 6, nullptr},
     {"init.observed_from_data", T::Bool, 1, nullptr},
     {"fitness.threshold", T::Double, 1.0, nullptr},
     {"fitness.kill_threshold", T::Double, 5.0, nullptr},
     {"fitness.rel_sigma", T::Double, 0.1, nullptr},
-    {"fitness.complexity_weight", T::Double, 0, nullptr},
+    {"fitness.complexity_weight", T::Double, 0.01, nullptr},  // spec 0 (README)
+    {"fitness.early_stop", T::Bool, 0, nullptr},  // not in the spec (README)
     {"selection.survival_fraction", T::Double, 0.3, nullptr},
     {"selection.elites_per_niche", T::Int, 1, nullptr},
-    {"speciation.distance_threshold", T::Double, 0.7, nullptr},  // spec 0.3, raised in M6 (README)
+    {"speciation.distance_threshold", T::Double, 1.0, nullptr},  // spec 0.3, raised in M6 (README)
     {"speciation.stagnation_generations", T::Int, 50, nullptr},
-    {"mutate.structural.prob", T::Double, 0.1, nullptr},
-    {"mutate.param.per_param_prob", T::Double, 0.3, nullptr},
+    {"mutate.structural.prob", T::Double, 0.3, nullptr},  // spec 0.1 (README)
+    {"mutate.param.per_param_prob", T::Double, 0.1, nullptr},  // spec 0.3 (README)
     {"mutate.param.scale", T::Double, 0.2, nullptr},
     {"mutate.curated_fraction", T::Double, 0.5, nullptr},
     {"mutate.new_hidden_species.prob", T::Double, 0.2, nullptr},
     {"mutate.add_reaction.weight", T::Double, 1, nullptr},
-    {"mutate.remove_reaction.weight", T::Double, 1, nullptr},
+    {"mutate.remove_reaction.weight", T::Double, 2, nullptr},  // spec 1 (README)
     {"mutate.change_ratelaw.weight", T::Double, 1, nullptr},
     {"mutate.add_regulator.weight", T::Double, 1, nullptr},
     {"mutate.remove_regulator.weight", T::Double, 1, nullptr},
     {"mutate.add_transport.weight", T::Double, 0.5, nullptr},
+    {"mutate.rebind.weight", T::Double, 1, nullptr},  // not in the spec (README)
+    {"mutate.new_param.span", T::Double, 1, nullptr},  // not in the spec (README)
     {"network.max_reactions", T::Int, 30, nullptr},
     {"network.max_hidden_species", T::Int, 5, nullptr},
-    {"lm.enabled", T::Bool, 0, nullptr},
-    {"lm.max_iterations", T::Int, 10, nullptr},
     {"data.t_start", T::Double, 0, nullptr},
     {"data.t_end", T::Double, 0, nullptr},
     {"data.n_points", T::Int, 0, nullptr},
-    {"integrator.rtol", T::Double, 1e-6, nullptr},
-    {"integrator.atol", T::Double, 1e-9, nullptr},
+    {"integrator.rtol", T::Double, 1e-4, nullptr},
+    {"integrator.atol", T::Double, 1e-7, nullptr},
     {"integrator.max_steps", T::Int, 5000, nullptr},
     {"rng.seed", T::Int, 1, nullptr},
     {"threads", T::Int, 0, nullptr},
@@ -193,8 +194,8 @@ TEST_CASE("unknown key returns ENS_ERR_ARG naming the key") {
     CHECK(error_mentions(h, "ensemble.sise"));
     CHECK(ens_set_double(h, "no.such.key", 1.0) == ENS_ERR_ARG);
     CHECK(error_mentions(h, "no.such.key"));
-    CHECK(ens_set_bool(h, "lm.enable", 1) == ENS_ERR_ARG);
-    CHECK(error_mentions(h, "lm.enable"));
+    CHECK(ens_set_bool(h, "lm.enabled", 1) == ENS_ERR_ARG);  // removed 2026-12-03 (no Levenberg-Marquardt)
+    CHECK(error_mentions(h, "lm.enabled"));
     CHECK(ens_set_string(h, "log.lvl", "info") == ENS_ERR_ARG);
     CHECK(error_mentions(h, "log.lvl"));
     CHECK(ens_get_int(h, "nope.i", &i) == ENS_ERR_ARG);
@@ -301,7 +302,7 @@ TEST_CASE("config file: comments, blank lines, all value types") {
                                   "ensemble.size = 8\n"
                                   "   \t\n"
                                   "fitness.threshold=0.5   # trailing comment\n"
-                                  "  lm.enabled = true\n"
+                                  "  init.observed_from_data = false\n"
                                   "init.mode = seed\n"
                                   "log.file = \"run#1.log\"   # quoted, so '#' is kept\n"
                                   "integrator.atol = 1e-12\r\n"
@@ -312,7 +313,7 @@ TEST_CASE("config file: comments, blank lines, all value types") {
     int b = 0;
     CHECK((ens_get_int(h, "ensemble.size", &n) == ENS_OK && n == 8));
     CHECK((ens_get_double(h, "fitness.threshold", &d) == ENS_OK && d == 0.5));
-    CHECK((ens_get_bool(h, "lm.enabled", &b) == ENS_OK && b == 1));
+    CHECK((ens_get_bool(h, "init.observed_from_data", &b) == ENS_OK && b == 0));
     CHECK(get_str(h, "init.mode") == "seed");
     CHECK(get_str(h, "log.file") == "run#1.log");
     CHECK((ens_get_double(h, "integrator.atol", &d) == ENS_OK && d == 1e-12));
@@ -327,7 +328,7 @@ TEST_CASE("config file: a malformed line gives an error naming the line, and cha
         {"ensemble.size =\n", 1, ENS_ERR_PARSE, "missing value"},
         {"ensemble.size = 8\nensemble.sise = 9\n", 2, ENS_ERR_ARG, "ensemble.sise"},
         {"ensemble.size = 8\n\nensemble.size = 2.5\n", 3, ENS_ERR_ARG, "ensemble.size"},
-        {"lm.enabled = yes\n", 1, ENS_ERR_ARG, "lm.enabled"},
+        {"init.observed_from_data = yes\n", 1, ENS_ERR_ARG, "init.observed_from_data"},
         {"mutate.structural.prob = 2\n", 1, ENS_ERR_ARG, "out of range"},
         {"log.file = \"unterminated\n", 1, ENS_ERR_PARSE, "closing quote"},
         {"fitness.rel_sigma = inf\n", 1, ENS_ERR_ARG, "fitness.rel_sigma"},

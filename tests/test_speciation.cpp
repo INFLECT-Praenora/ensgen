@@ -1,4 +1,4 @@
-// M6 tests for speciation, offspring allocation, stagnation and Levenberg-Marquardt (spec sections 7 and 14).
+// M6 tests for speciation, offspring allocation, and stagnation (spec sections 7 and 14).
 #include "doctest.h"
 #include "export.hpp"
 #include "run.hpp"
@@ -139,45 +139,4 @@ TEST_CASE("niche counts in a run stay within bounds, and a run keeps its best mo
         }
         CHECK(r.generations == 15);
     }
-}
-
-TEST_CASE("Levenberg-Marquardt recovers perturbed R1 parameters and never makes F worse") {
-    std::ifstream mf(std::string(ENSGEN_TEST_DATADIR) + "/models/r1_chain.ant", std::ios::binary);
-    std::stringstream ms;
-    ms << mf.rdbuf();
-    Model truth;
-    REQUIRE(import_antimony(ms.str(), "r1", truth).ok());
-    std::vector<double> t, y0, out;
-    for (int k = 0; k <= 20; ++k) t.push_back(k);
-    for (const auto& s : truth.species) y0.push_back(s.initial);
-    Integrator integ;
-    SimOptions so;
-    so.rtol = 1e-10;
-    so.atol = 1e-12;
-    REQUIRE(integ.simulate(truth, y0, 0, t, out, so).ok());
-    DataStore store;
-    REQUIRE(store.set_species({"A_cell", "B_cell", "C_cell"}).ok());
-    REQUIRE(store.push(Push{{"A_cell", "B_cell", "C_cell"}, t, out, {}, {}}).ok());
-    FitnessData fd = prepare_fitness(store.current(), 0.1);
-    FitnessOptions fo;
-    fo.sim = so;
-    FitnessScratch scratch;
-
-    Model m = truth;
-    m.param_values[0] *= 3;  // 0.5 -> 1.5
-    m.param_values[1] /= 4;  // 0.2 -> 0.05
-    double before = fitness(m, fd, integ, fo, scratch);
-    int steps = calibrate(m, fd, integ, fo, 30, scratch);
-    double after = fitness(m, fd, integ, fo, scratch);
-    CHECK(steps > 0);
-    CHECK(after < before);
-    CHECK(after < 1e-6);
-    CHECK(m.param_values[0] == doctest::Approx(0.5).epsilon(1e-3));
-    CHECK(m.param_values[1] == doctest::Approx(0.2).epsilon(1e-3));
-
-    // At the optimum there is nothing to gain: F doesn't get worse.
-    double f0 = fitness(truth, fd, integ, fo, scratch);
-    Model same = truth;
-    calibrate(same, fd, integ, fo, 5, scratch);
-    CHECK(fitness(same, fd, integ, fo, scratch) <= f0);
 }

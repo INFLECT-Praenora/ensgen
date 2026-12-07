@@ -18,7 +18,7 @@ changes as we learn what works.
 | M3 | ODE engine (CVODE), Antimony export | done |
 | M4 | Data store and fitness | done |
 | M5 | Mutation operators and a single run | done |
-| M6 | Speciation, full run, optional Levenberg–Marquardt | implemented; true-structure criterion open (see below) |
+| M6 | Speciation, full run (the spec's optional Levenberg–Marquardt dropped 2026-12-03) | implemented; R2 converges with a pure GA, at 26.5 s per usable model against a 20 s target (see below) |
 | M7 | Ensemble manager and threading | not started |
 | M8 | Streaming data and the two-threshold lifecycle | not started |
 | M9 | Test harness, reference problems, forecast evaluation | not started |
@@ -114,24 +114,43 @@ Mutation follows spec section 7. Choices the spec leaves open:
 - Evolvable initial values (hidden species, and observed ones when `init.observed_from_data` is false) range
   over a span the caller gives the mutation context; ensemble runs will derive it from the data scale (M7).
 - An operator that would duplicate a reaction's signature counts as having nothing to act on and is redrawn.
+- **Not in the spec: rebind** (`mutate.rebind.weight`, default 1). Moves one species of an anonymous reaction to
+  another species of the same compartment (or to a new hidden species), keeping the template and the parameter
+  values. It turns a wrong link such as S1 -> S4 into S1 -> S2 in one step, where the spec's operators need a
+  removal and an addition with fresh parameters.
+- **Not in the spec: `mutate.new_param.span`** (default 1). A new anonymous reaction's parameters start log-uniform
+  within the library value x 10^(+-span) (plbuild writes 1 for every template parameter), clamped to the bounds;
+  0 gives the spec's log-uniform over the whole bounds (1e-6 to 1e7), where most new reactions are far too fast or
+  too slow to help.
 
 `run_single` runs one population (M5: truncation selection; M6 adds speciation, below). Random numbers come from
 EnsGen's own xoshiro256** generator, seeded per run from (`rng.seed`, slot, attempt), so the same seed gives the
 same run.
 
-## Speciation and Levenberg-Marquardt (M6)
+## Speciation (M6)
 
 A run speciates its population by structural signature (spec section 7): a model joins the first niche whose
 representative (carried over between generations) is within `speciation.distance_threshold`; offspring are shared
-among niches in proportion to their mean 1/(1 + F); a niche that hasn't improved for
+among niches in proportion to their mean 1/(1 + F/`fitness.threshold`) (the spec's 1/(1 + F) at the default
+threshold 1; see below); a niche that hasn't improved for
 `speciation.stagnation_generations` gets no offspring unless it holds the run's best model; each niche keeps its
-best `selection.elites_per_niche` unchanged and the run's best model always survives. With `lm.enabled`, every
-offspring of a structural mutation gets up to `lm.max_iterations` Levenberg-Marquardt steps on its log parameters
-(finite-difference Jacobian of the residuals, within bounds, kept only if F improves). When a run converges, the
+best `selection.elites_per_niche` unchanged and the run's best model always survives. Parameters are tuned only by
+mutation and selection: EnsGen is a pure genetic algorithm. The spec's optional Levenberg-Marquardt step was a
+mistake in the spec (PI, 2026-12-03); it was implemented in M6 and removed. When a run converges, the
 member is the model below the threshold that selection prefers: with `fitness.complexity_weight` above 0, the
 simplest one that fits.
 
-**Changed default: `speciation.distance_threshold` is 0.7, not the spec's 0.3.** The distance of spec section 7,
+**Offspring weight relative to the threshold.** With the spec's 1/(1 + F), every niche with F well below 1 gets
+nearly the same share, so once models are close to fitting there is almost no selection between niches; at
+`fitness.threshold` 0.01 that is the whole end of the run. Dividing F by the threshold measures it against what
+counts as usable, and is the same as the spec at threshold 1.
+
+**Optional early stop (`fitness.early_stop`, off by default).** Stops simulating a child once its partial F
+exceeds the F at the parent cut. Generations are about 3 times faster, but R2 converged in 0 of 12 runs with it
+(8 of 12 without), so it stays off.
+
+**Changed default: `speciation.distance_threshold` was raised from the spec's 0.3 to 0.7 in M6, then to 1.0 for
+R2 (below).** The distance of spec section 7,
 |Sa △ Sb| / max(|Sa|, |Sb|), runs from 0 to 2 (2 when two models share no reaction), so at 0.3 one differing
 reaction in a 6-reaction model (2/6 = 0.33) already splits a niche. In R1 runs the 100 models then fell into
 50 to 70 niches, mostly of one model, and the elite of each took most of the population. R1 from random
@@ -157,19 +176,92 @@ Intel Core i7-9700. Results on 2026-11-30:
 Against the spec's M6 criteria:
 
 - **R1 from random initialization, at least 18 of 20 converge:** met (19/20 with the defaults, 20/20 with LM).
-- **...and the true structure appears among the converged members:** not met at `fitness.threshold` 1. With
-  sigma = 10% of each species' maximum and data without noise, F < 1 accepts any model within about 10% of the
-  data, and many structures get there before the true one: most often A -> B and A -> C in parallel, with a
-  regulator or a reversible step. Runs stop at the first. With a threshold of 0.001 the true structure appears in
-  2 of 20 members, the true topology in 5: even at 0.3% error, several structures built from these templates fit
-  R1's data (a Michaelis-Menten step with a large Km behaves like a first-order one). This is a question of what
-  the test should demand, not of the search: see the open questions.
-- **R2 within 20 s per member:** not run; R2 isn't defined yet.
-- **Niche counts and stagnation:** unit tests pass.
-- **LM on and off, R1 and R3 converge:** yes, with the numbers above (R3 from a perturbed true structure).
+- **...and the true structure appears among the converged members:** changed with the PI on 2026-12-01 to "with
+  `fitness.threshold` 0.001, the true topology is the best model in at least 1 of 20 runs". Met (5/20). The
+  original wording can't be met with R1's data, for this reason: at `fitness.threshold` 1, with
+  sigma = 10% of each species' maximum and data without noise, F < 1 accepts models whose error averages about
+  10%; since F is a mean over all points, single points can be much further off (up to 61% in these runs). Many
+  structures get there before the true one, often with hidden species, and runs stop at the first. With a threshold
+  of 0.001 the true structure appears in 2 of 20 members, the true topology in 5. Several of the others fit R1's
+  data to F ~ 1e-9 (largest error < 0.01%) with two or three reactions, e.g. A <-> B plus A -> C activated by B:
+  these templates can build several structures that this data can't tell apart (a Michaelis-Menten step with a
+  large Km behaves like a first-order one). The limit is in the data, not in the search.
+- **R2 within 20 s per member:** not met. R2 is now `tests/data/models/r2_pathway.ant`, an eight-step pathway
+  S1 -> ... -> S8 -> (cleared) with all eight species observed (the spec's R2 was never identified; the PI agreed
+  on 2026-12-01 that any ~8-step pathway will do). Results on 2026-12-01, same setup as above:
 
-Open questions for the spec: the noise level and threshold the R1 test should use; whether "true structure" means
-the same templates or the same topology; what R2 is.
+  | Experiment | Converged | True topology | Median generations | Median time |
+  | --- | --- | --- | --- | --- |
+  | R2, random initialization | 0/10 | 0 | (best F 4.3-8.7 after 2000) | 53-93 s per failed run |
+  | R2, random initialization, LM on | 5/10 | 0 | 1742 | 3855 s |
+  | R2, true structure with parameters x3 | 5/5 | 5 | 19 | 0.4 s |
+
+  Simulation and parameter fitting are fast (about 40 ms per generation without LM; 0.4 s from the true
+  structure). The structure search is what fails: from random models it doesn't reach F < 1 within 2000
+  generations, and the models grow to 12-24 reactions. LM helps convergence but costs about 0.3 s per call.
+- **Niche counts and stagnation:** unit tests pass.
+- **LM on and off, R1 and R3 converge:** dropped with LM (see below). Without LM both converge, with the numbers
+  above (R3 from a perturbed true structure).
+
+**No LM (2026-12-03):** the PI said the spec's Levenberg–Marquardt step is an error and EnsGen should be a pure
+genetic algorithm, so the LM code and the `lm.enabled` and `lm.max_iterations` keys were removed. The "LM on" rows
+above were measured before that and are kept for the record; R2 has to converge without LM. The spec's "LM on and
+off" criterion no longer applies.
+
+**Evaluation metric (2026-12-03):** performance is judged by throughput, the number of usable (converged) models
+per minute of run time with failed runs included, as in the PI's earlier evolver
+([hsauro/ModelEvolver](https://github.com/hsauro/ModelEvolver)). This replaces R2's "median ≤ 20 s per converged
+member". **Target: one usable model every 20 s** in wall-clock time, using 75% of the machine's cores
+(6 of 8 on the i7-9700, so 120 s per usable model per core).
+`evolve_trial` runs one member at a time, so it prints throughput per core; the machine figure needs parallel
+members (M7). Baseline on 2026-12-03 (pure GA, defaults, one thread, i7-9700):
+R1 2.95 usable models per minute (19 of 20 runs, 387 s in all, 20 s per usable model); R2 0 (0 of 10 runs, 804 s).
+
+**Noise-free test set (2026-12-03):** the first tests use data without noise, with σ = 1 for every point and
+`fitness.threshold` 0.01, so a usable model's root-mean-square error is below 0.1 in the data's units. These are
+`evolve_trial`'s defaults (`--sigma 0` gives 10% of each species' maximum). Baseline, pure GA, one thread:
+R1 0.51 usable models per minute (7 of 20 runs, 118 s per usable model); R2 0 (0 of 10 runs in 687 s, best
+F 0.25-0.47: S1 is fitted, S3-S7 are not).
+
+**R2 with a pure GA (2026-12-07).** From the true structure with every parameter x10, parameter mutation alone
+fits R2 in about 1 s (5 of 5 runs), so parameter fitting was never the problem; the structure search was. These
+changes, all mutation and selection only, made it converge (each tested on 5 runs against the one before). All of
+them are now the library defaults; `evolve_trial` only adds σ = 1 and `fitness.threshold` 0.01:
+
+| Change | Spec / old default | Now |
+| --- | --- | --- |
+| Offspring weight | 1/(1 + F) | 1/(1 + F/threshold) |
+| New anonymous parameters | log-uniform 1e-6 to 1e7 | log-uniform 0.1 to 10 (`mutate.new_param.span` 1) |
+| `mutate.structural.prob` | 0.1 | 0.3 |
+| Rebind operator (`mutate.rebind.weight`) | none | 1 |
+| `mutate.remove_reaction.weight` | 1 | 2 |
+| `mutate.param.per_param_prob` | 0.3 | 0.1 |
+| `fitness.complexity_weight` | 0 | 0.01 |
+| `speciation.distance_threshold` | 0.3 (0.7 in M6) | 1.0 |
+| `population.size` | 100 | 50 |
+| `integrator.rtol`, `atol` | 1e-6, 1e-9 | 1e-4, 1e-7 |
+| `run.max_generations` | 2000 | 10000 |
+
+Result, 6 processes at once (6 of 8 cores, as in the target), 4 runs each, σ = 1, threshold 0.01. Run times are
+measured with all 6 processes busy; "per usable model on 6 cores" is the summed run time / usable models / 6, what
+M7's parallel members should give in wall-clock time:
+
+| Test | Converged | Summed run time | Per usable model on 6 cores |
+| --- | --- | --- | --- |
+| R1 | 23/24 | 674 s | 4.9 s |
+| R2 | 21/24 | 3340 s | **26.5 s** (target 20 s) |
+
+R2 runs converge after 2300-9300 generations (median about 5000). Giving up on a run early and starting a new
+one, as ModelEvolver does, doesn't help here: computed from the same runs, a limit of 4000 generations gives 85 s
+per usable model, 6000 gives 30.5 s, 10000 gives 26.5 s.
+
+**The models found are not the true structure.** None of the 21 converged R2 models has the true topology: they
+have 10-18 reactions and usually hidden species. Noise-free data on all eight species still leaves enough freedom
+for other structures to fit within an RMS error of 0.1. They are usable by the current definition (F below the
+threshold); whether that is what the PI wants is an open question.
+
+Open: R2 throughput (26.5 s against 20 s), and whether usable R2 models should resemble the true pathway.
+Settled with the PI: the R1 criterion and what R2 is (2026-12-01), no LM (2026-12-03).
 
 ## Performance baseline (M1)
 
@@ -215,7 +307,7 @@ Every setting is a named key with a default (spec section 9), so a handle runs w
 # EnsGen configuration
 ensemble.size = 20
 fitness.threshold = 1.0      # a comment can follow a value
-lm.enabled = false
+init.observed_from_data = true
 log.file = "run#1.log"       # quote a string that contains '#'
 ```
 

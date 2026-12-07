@@ -1,0 +1,41 @@
+// R2: eight-step pathway S1 -> S2 -> ... -> S8 -> (cleared), one compartment, all eight species observed.
+// The spec's R2 ("~8-species model from the existing evolver's benchmark") was never identified; the PI said on
+// 2026-12-01 that any ~8-step pathway will do. Steps alternate first-order and Michaelis-Menten kinetics.
+model ensgen_model
+  compartment cell = 1
+  species S1_cell in cell = 10  // @species S1 observed 0.001 1000
+  species S2_cell in cell = 0  // @species S2 observed 0 0
+  species S3_cell in cell = 0  // @species S3 observed 0 0
+  species S4_cell in cell = 0  // @species S4 observed 0 0
+  species S5_cell in cell = 0  // @species S5 observed 0 0
+  species S6_cell in cell = 0  // @species S6 observed 0 0
+  species S7_cell in cell = 0  // @species S7 observed 0 0
+  species S8_cell in cell = 0  // @species S8 observed 0 0
+  // @reaction A_CONV
+  J1: S1_cell => S2_cell; J1_k*S1_cell
+  // @reaction A_MM
+  J2: S2_cell => S3_cell; J2_Vm*S2_cell/(J2_Km + S2_cell)
+  // @reaction A_CONV
+  J3: S3_cell => S4_cell; J3_k*S3_cell
+  // @reaction A_MM
+  J4: S4_cell => S5_cell; J4_Vm*S4_cell/(J4_Km + S4_cell)
+  // @reaction A_CONV
+  J5: S5_cell => S6_cell; J5_k*S5_cell
+  // @reaction A_MM
+  J6: S6_cell => S7_cell; J6_Vm*S6_cell/(J6_Km + S6_cell)
+  // @reaction A_CONV
+  J7: S7_cell => S8_cell; J7_k*S7_cell
+  // @reaction A_DEG
+  J8: S8_cell => ; J8_kd*S8_cell
+  J1_k = 0.6  // @bounds 1e-06 1e+07
+  J2_Vm = 4  // @bounds 1e-06 1e+07
+  J2_Km = 3  // @bounds 1e-06 1e+07
+  J3_k = 1.2  // @bounds 1e-06 1e+07
+  J4_Vm = 3  // @bounds 1e-06 1e+07
+  J4_Km = 2  // @bounds 1e-06 1e+07
+  J5_k = 0.9  // @bounds 1e-06 1e+07
+  J6_Vm = 5  // @bounds 1e-06 1e+07
+  J6_Km = 4  // @bounds 1e-06 1e+07
+  J7_k = 0.8  // @bounds 1e-06 1e+07
+  J8_kd = 0.3  // @bounds 1e-06 1e+07
+end

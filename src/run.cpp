@@ -21,10 +21,9 @@ RunSettings run_settings(const Config& c) {
     s.survival_fraction = dbl("selection.survival_fraction");
     s.elites = static_cast<int>(i64("selection.elites_per_niche"));
     s.complexity_weight = dbl("fitness.complexity_weight");
+    s.early_stop = std::get<bool>(get("fitness.early_stop", KeyType::Bool));
     s.distance_threshold = dbl("speciation.distance_threshold");
     s.stagnation_generations = static_cast<int>(i64("speciation.stagnation_generations"));
-    s.lm = std::get<bool>(get("lm.enabled", KeyType::Bool));
-    s.lm_iterations = static_cast<int>(i64("lm.max_iterations"));
     s.fitness.sim.rtol = dbl("integrator.rtol");
     s.fitness.sim.atol = dbl("integrator.atol");
     s.fitness.sim.max_steps = static_cast<long>(i64("integrator.max_steps"));
@@ -77,7 +76,8 @@ size_t update_stagnation(std::vector<Niche>& niches, const std::vector<double>& 
     return removed;
 }
 
-std::vector<size_t> allocate_offspring(const std::vector<Niche>& niches, const std::vector<double>& f, size_t n) {
+std::vector<size_t> allocate_offspring(const std::vector<Niche>& niches, const std::vector<double>& f, size_t n,
+                                       double scale) {
     const size_t k = niches.size();
     std::vector<double> w(k, 0.0);
     double total = 0;
@@ -86,7 +86,7 @@ std::vector<size_t> allocate_offspring(const std::vector<Niche>& niches, const s
         if (niches[j].removed) continue;
         ++live;
         double sum = 0;
-        for (size_t i : niches[j].members) sum += std::isfinite(f[i]) ? 1.0 / (1.0 + f[i]) : 0.0;
+        for (size_t i : niches[j].members) sum += std::isfinite(f[i]) ? 1.0 / (1.0 + f[i] / scale) : 0.0;
         w[j] = sum / static_cast<double>(niches[j].members.size());
         total += w[j];
     }
@@ -111,118 +111,6 @@ std::vector<size_t> allocate_offspring(const std::vector<Niche>& niches, const s
     return count;
 }
 
-namespace {
-
-// Solves A x = b (A n x n, row-major) by Gaussian elimination with partial pivoting; false if singular.
-bool solve(std::vector<double> a, std::vector<double> b, std::vector<double>& x) {
-    const size_t n = b.size();
-    for (size_t c = 0; c < n; ++c) {
-        size_t p = c;
-        for (size_t r = c + 1; r < n; ++r)
-            if (std::fabs(a[r * n + c]) > std::fabs(a[p * n + c])) p = r;
-        if (!(std::fabs(a[p * n + c]) > 0)) return false;
-        if (p != c) {
-            for (size_t k = 0; k < n; ++k) std::swap(a[c * n + k], a[p * n + k]);
-            std::swap(b[c], b[p]);
-        }
-        for (size_t r = c + 1; r < n; ++r) {
-            double m = a[r * n + c] / a[c * n + c];
-            for (size_t k = c; k < n; ++k) a[r * n + k] -= m * a[c * n + k];
-            b[r] -= m * b[c];
-        }
-    }
-    x.assign(n, 0.0);
-    for (size_t c = n; c-- > 0;) {
-        double s = b[c];
-        for (size_t k = c + 1; k < n; ++k) s -= a[c * n + k] * x[k];
-        x[c] = s / a[c * n + c];
-    }
-    return true;
-}
-
-double cost(const std::vector<double>& r) {
-    double s = 0;
-    for (double x : r) s += x * x;
-    return s;
-}
-
-}  // namespace
-
-int calibrate(Model& m, const FitnessData& fd, Integrator& integ, const FitnessOptions& opt, int iterations,
-              FitnessScratch& scratch) {
-    // Free parameters: those whose bounds leave room to move.
-    std::vector<size_t> free;
-    for (size_t i = 0; i < m.params.size(); ++i)
-        if (m.params[i].upper > m.params[i].lower) free.push_back(i);
-    const size_t np = free.size();
-    if (np == 0 || iterations <= 0) return 0;
-    std::vector<double> r0;
-    if (!residuals(m, fd, integ, opt, scratch, r0) || r0.empty()) return 0;
-    double c0 = cost(r0);
-    const size_t nr = r0.size();
-    std::vector<double> lo(np), hi(np);
-    for (size_t k = 0; k < np; ++k) {
-        lo[k] = std::log(m.params[free[k]].lower);
-        hi[k] = std::log(m.params[free[k]].upper);
-    }
-    double lambda = 1e-3;
-    int accepted = 0;
-    std::vector<double> J(nr * np), r, A(np * np), g(np), delta;
-    for (int it = 0; it < iterations; ++it) {
-        // Forward-difference Jacobian in log space.
-        for (size_t k = 0; k < np; ++k) {
-            double& v = m.param_values[free[k]];
-            const double saved = v;
-            const double x = std::log(saved);
-            const double h = x + 1e-6 <= hi[k] ? 1e-6 : -1e-6;
-            v = std::exp(x + h);
-            bool ok = residuals(m, fd, integ, opt, scratch, r) && r.size() == nr;
-            v = saved;
-            for (size_t q = 0; q < nr; ++q) J[q * np + k] = ok ? (r[q] - r0[q]) / h : 0.0;
-        }
-        std::fill(A.begin(), A.end(), 0.0);
-        std::fill(g.begin(), g.end(), 0.0);
-        for (size_t q = 0; q < nr; ++q)
-            for (size_t a = 0; a < np; ++a) {
-                const double ja = J[q * np + a];
-                if (ja == 0) continue;
-                g[a] += ja * r0[q];
-                for (size_t b = 0; b < np; ++b) A[a * np + b] += ja * J[q * np + b];
-            }
-        bool step_taken = false;
-        for (int tries = 0; tries < 10 && !step_taken; ++tries) {
-            std::vector<double> M = A, rhs(np);
-            for (size_t a = 0; a < np; ++a) {
-                M[a * np + a] += lambda * (A[a * np + a] + 1e-12);
-                rhs[a] = -g[a];
-            }
-            if (!solve(M, rhs, delta)) {
-                lambda *= 10;
-                continue;
-            }
-            std::vector<double> saved(np);
-            for (size_t k = 0; k < np; ++k) {
-                double& v = m.param_values[free[k]];
-                saved[k] = v;
-                v = std::exp(std::min(std::max(std::log(v) + delta[k], lo[k]), hi[k]));
-                v = std::min(std::max(v, m.params[free[k]].lower), m.params[free[k]].upper);
-            }
-            if (residuals(m, fd, integ, opt, scratch, r) && r.size() == nr && cost(r) < c0) {
-                r0 = r;
-                c0 = cost(r);
-                lambda = std::max(lambda / 10, 1e-12);
-                step_taken = true;
-                ++accepted;
-            } else {
-                for (size_t k = 0; k < np; ++k) m.param_values[free[k]] = saved[k];
-                lambda *= 10;
-            }
-        }
-        if (!step_taken) break;
-    }
-    return accepted;
-}
-
 RunResult run_single(const MutationContext& ctx, const FitnessData& data, const RunSettings& st, Rng& rng,
                      Integrator& integ, const std::vector<Model>& seeds,
                      const std::function<void(const GenerationInfo&)>& on_generation) {
@@ -245,8 +133,8 @@ RunResult run_single(const MutationContext& ctx, const FitnessData& data, const 
     FitnessScratch scratch;
     std::vector<double> f(n), score(n);
     std::vector<std::vector<std::string>> sigs(n);
-    auto evaluate = [&](size_t i) {
-        f[i] = fitness(pop[i], data, integ, st.fitness, scratch);
+    auto evaluate = [&](size_t i, double bound = std::numeric_limits<double>::infinity()) {
+        f[i] = fitness(pop[i], data, integ, st.fitness, scratch, bound);
         score[i] = penalized_fitness(f[i], pop[i], data, st.complexity_weight);
         sigs[i] = signature(pop[i]);
     };
@@ -289,7 +177,7 @@ RunResult run_single(const MutationContext& ctx, const FitnessData& data, const 
         }
 
         // Reproduce niche by niche. Selection inside a niche uses the penalized score; ties keep population order.
-        const std::vector<size_t> share = allocate_offspring(niches, f, n);
+        const std::vector<size_t> share = allocate_offspring(niches, f, n, st.threshold);
         std::vector<Model> next;
         std::vector<double> nf, ns;
         std::vector<std::vector<std::string>> nsig;
@@ -314,11 +202,7 @@ RunResult run_single(const MutationContext& ctx, const FitnessData& data, const 
             for (size_t e = 0; e < elites; ++e) keep(members[e]);
             for (size_t c = elites; c < share[j]; ++c) {
                 Model child = pop[members[static_cast<size_t>(rng.index(parents))]];
-                Operator op = mutate(child, ctx, rng);
-                if (st.lm && op != Operator::Parameters) {
-                    calibrate(child, data, integ, st.fitness, st.lm_iterations, scratch);
-                    ++res.lm_calls;
-                }
+                mutate(child, ctx, rng);
                 next.push_back(std::move(child));
                 nf.push_back(0);
                 ns.push_back(0);
@@ -333,12 +217,22 @@ RunResult run_single(const MutationContext& ctx, const FitnessData& data, const 
             nsig.back() = sigs[best];
             fresh.back() = false;
         }
+        // Early stop: a child whose F already exceeds the F at the parent cut (the survival_fraction quantile of
+        // this generation) is worse than the models kept as parents; its simulation stops there and its F is the
+        // partial sum, a lower bound that is still above the cut.
+        double bound = std::numeric_limits<double>::infinity();
+        if (st.early_stop) {
+            std::vector<double> sorted(f.begin(), f.end());
+            std::sort(sorted.begin(), sorted.end());
+            const size_t q = std::min(n - 1, static_cast<size_t>(std::ceil(st.survival_fraction * static_cast<double>(n))));
+            bound = sorted[q];
+        }
         pop = std::move(next);
         f = std::move(nf);
         score = std::move(ns);
         sigs = std::move(nsig);
         for (size_t i = 0; i < n; ++i)
-            if (fresh[i]) evaluate(i);
+            if (fresh[i]) evaluate(i, bound);
     }
 }
 

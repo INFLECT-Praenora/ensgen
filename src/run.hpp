@@ -1,4 +1,4 @@
-// One evolutionary run (spec section 7): speciated population, mutation only, optional Levenberg-Marquardt.
+// One evolutionary run (spec section 7): speciated population, mutation only.
 #pragma once
 
 #include "config.hpp"
@@ -16,17 +16,16 @@
 namespace ensgen {
 
 struct RunSettings {
-    int population = 100;              // population.size
-    long max_generations = 2000;       // run.max_generations
+    int population = 50;               // population.size
+    long max_generations = 10000;      // run.max_generations
     double threshold = 1.0;            // fitness.threshold
     double survival_fraction = 0.3;    // selection.survival_fraction
     int elites = 1;                    // selection.elites_per_niche
-    double complexity_weight = 0;      // fitness.complexity_weight
+    double complexity_weight = 0.01;   // fitness.complexity_weight
+    bool early_stop = false;           // fitness.early_stop: stop simulating a child once it is worse than the parents
     bool speciation = true;            // off: one niche, plain truncation selection (M5)
-    double distance_threshold = 0.7;   // speciation.distance_threshold (0 to 2)
+    double distance_threshold = 1.0;   // speciation.distance_threshold (0 to 2)
     int stagnation_generations = 50;   // speciation.stagnation_generations
-    bool lm = false;                   // lm.enabled
-    int lm_iterations = 10;            // lm.max_iterations
     FitnessOptions fitness;            // integrator settings, init.observed_from_data
 };
 RunSettings run_settings(const Config& c);
@@ -36,7 +35,6 @@ struct RunResult {
     double fitness = 0;      // unpenalized F of the best model
     long generations = 0;    // reproduction rounds done
     bool converged = false;  // best F < threshold
-    long lm_calls = 0;       // Levenberg-Marquardt calibrations run
 };
 
 struct GenerationInfo {
@@ -67,20 +65,17 @@ void assign_niches(std::vector<Niche>& niches, const std::vector<std::vector<std
 size_t update_stagnation(std::vector<Niche>& niches, const std::vector<double>& f, int limit, size_t best);
 
 // Offspring allocation (step 4): n slots shared among the niches that aren't removed, in proportion to each
-// niche's mean of 1/(1 + F) (largest remainders). Returns one count per niche.
-std::vector<size_t> allocate_offspring(const std::vector<Niche>& niches, const std::vector<double>& f, size_t n);
-
-// Levenberg-Marquardt on the log parameters with a finite-difference Jacobian of the residuals, up to
-// `iterations` steps, staying within the parameter bounds. Keeps the result only if F improves. Returns the
-// number of accepted steps.
-int calibrate(Model& m, const FitnessData& fd, Integrator& integ, const FitnessOptions& opt, int iterations,
-              FitnessScratch& scratch);
+// niche's mean of 1/(1 + F/scale) (largest remainders). Returns one count per niche. Runs pass
+// fitness.threshold as the scale, so F is measured against what counts as usable; at the default threshold 1 this
+// is the spec's 1/(1 + F).
+std::vector<size_t> allocate_offspring(const std::vector<Niche>& niches, const std::vector<double>& f, size_t n,
+                                       double scale = 1.0);
 
 // Runs from a random population (seeds empty) or from seed models: each seed once, then mutants of the seeds in
 // turn. Every generation: evaluate, stop when the best F is below the threshold or the generation limit is
 // reached, speciate, allocate offspring to niches, keep each niche's best survival_fraction as parents and its
 // best `elites` unchanged (the run's best model always survives), and fill each niche's share with copies of
-// random parents, each given one mutation event (then LM after a structural one, if enabled).
+// random parents, each given one mutation event.
 RunResult run_single(const MutationContext& ctx, const FitnessData& data, const RunSettings& settings, Rng& rng,
                      Integrator& integ, const std::vector<Model>& seeds = {},
                      const std::function<void(const GenerationInfo&)>& on_generation = {});

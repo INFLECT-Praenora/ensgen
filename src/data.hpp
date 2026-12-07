@@ -5,6 +5,7 @@
 #include "engine.hpp"
 #include "model.hpp"
 
+#include <limits>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -82,13 +83,10 @@ struct FitnessScratch {
     std::vector<double> y0, out;
     std::vector<int> index;
 };
+// With a finite `bound`, the simulation stops as soon as the residuals summed so far already give F > bound, and the
+// partial F (a lower bound on F, itself > bound) is returned: the model is known to be worse than the bound.
 double fitness(const Model& m, const FitnessData& fd, Integrator& integ, const FitnessOptions& opt,
-               FitnessScratch& scratch);
-
-// The normalized residuals (y - d)/sigma of the non-missing points, in data order; F = sum r^2 / M.
-// False (r empty) when F would be +inf.
-bool residuals(const Model& m, const FitnessData& fd, Integrator& integ, const FitnessOptions& opt,
-               FitnessScratch& scratch, std::vector<double>& r);
+               FitnessScratch& scratch, double bound = std::numeric_limits<double>::infinity());
 
 // Selection score: F plus the optional size penalty complexity_weight x (number of parameters) / M.
 double penalized_fitness(double f, const Model& m, const FitnessData& fd, double complexity_weight);
