@@ -27,13 +27,15 @@
 //     --trace N            print the best F and niche count every N generations
 //     --print              print each best model's structure
 //     --export DIR         write each run's best model to DIR/run_NN.ant (DIR must exist)
+//     --library FILE       process library file, relative to DATA_DIR (default: the 16 templates, see below)
+//     --templates          with --library, also include the 16 templates
 //
 // Defaults for the first, noise-free test set (decided 2026-12-03): sigma 1 and threshold 0.01, so a usable model's
 // root-mean-square error is below 0.1 in the data's units. These differ from the library's defaults
 // (fitness.rel_sigma 0.1, fitness.threshold 1), which are meant for data with noise. Everything else uses the
 // library defaults, which were set from the R2 experiments on 2026-12-07.
 //
-// The library is the template part of tests/data/bianconi2012_pool.ant. Data: every observed species at
+// The library is the template part of tests/data/bianconi2012_pool.ant unless --library is given. Data: every observed species at
 // t = 0, 1, ..., 20 without noise. "true structure" compares structural signatures (template, bound species,
 // multipliers); "true topology" compares only which species each reaction consumes and produces, so an
 // equivalent rate law (A_MM with a large Km for A_CONV) still counts.
@@ -89,7 +91,8 @@ int main(int argc, char** argv) {
     bool print = false;
     uint64_t seed0 = 1;
     long trace = 0;
-    std::string export_dir;
+    std::string export_dir, library_file;
+    bool with_templates = false;
     for (int i = 4; i < argc; ++i) {
         std::string a = argv[i];
         auto val = [&] { return i + 1 < argc ? std::atof(argv[++i]) : 0.0; };
@@ -118,6 +121,8 @@ int main(int argc, char** argv) {
         else if (a == "--seed") seed0 = static_cast<uint64_t>(val());
         else if (a == "--print") print = true;
         else if (a == "--export" && i + 1 < argc) export_dir = argv[++i];
+        else if (a == "--library" && i + 1 < argc) library_file = argv[++i];
+        else if (a == "--templates") with_templates = true;
         else {
             std::fprintf(stderr, "unknown option %s\n", a.c_str());
             return 2;
@@ -127,10 +132,15 @@ int main(int argc, char** argv) {
     std::string t = slurp(dir + "/bianconi2012_pool.ant");
     t = t.substr(0, t.find("// Curated processes ("));
     t = t.substr(0, t.rfind("// ==="));
+    if (!library_file.empty()) t = (with_templates ? t + "\n" : std::string()) + slurp(dir + "/" + library_file);
     ProcessLibrary lib;
-    if (!lib.load_text(t, "templates").ok()) return 1;
+    Status st = lib.load_text(t, library_file.empty() ? "templates" : library_file);
+    if (!st.ok()) {
+        std::fprintf(stderr, "%s\n", st.message.c_str());
+        return 1;
+    }
     Model truth;
-    Status st = import_antimony(slurp(dir + "/models/" + model), model, truth);
+    st = import_antimony(slurp(dir + "/models/" + model), model, truth);
     if (!st.ok()) {
         std::fprintf(stderr, "%s\n", st.message.c_str());
         return 1;

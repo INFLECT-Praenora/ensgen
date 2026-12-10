@@ -76,8 +76,9 @@ libRoadRunner running their exports (needs `pip install tellurium`; `ensgen_sim`
 python tests/crosscheck/check_models_roadrunner.py build/bin/Debug/ensgen_sim tests/data/models/*.ant
 ```
 
-The test models stand in for the spec's reference problems R1, R3 and R5, which aren't defined in detail yet,
-plus BIOMD0000000427 and a model using every other template form. R2 and R4 are still to come.
+The test models stand in for the spec's reference problems R1-R5, which aren't defined in detail yet, plus
+BIOMD0000000427 and a model using every other template form. R2 is `r2_pathway.ant` (PI, 2026-12-01); R4 is
+`r4_cascade.ant`, built only from the hand-made curated library `tests/data/r4_curated.ant` (below).
 
 ## Data and fitness
 
@@ -260,7 +261,44 @@ have 10-18 reactions and usually hidden species. Noise-free data on all eight sp
 for other structures to fit within an RMS error of 0.1. They are usable by the current definition (F below the
 threshold); whether that is what the PI wants is an open question.
 
-Open: R2 throughput (26.5 s against 20 s), and whether usable R2 models should resemble the true pathway.
+**R3 and R5 from random initialization (2026-12-10).** Same setup (defaults, σ = 1, threshold 0.01, 6 processes
+at once), 6 runs each. Both were only tested from a perturbed true structure before.
+
+| Test | Converged | Summed run time | Per usable model on 6 cores | True topology |
+| --- | --- | --- | --- | --- |
+| R3 (two compartments, transport, 2 hidden species) | 6/6 | 35 s | 1.0 s | 0/6 |
+| R5 (saturating and regulated kinetics, 2 hidden species) | 6/6 | 21 s | 0.6 s | 0/6 |
+
+Converged models have 4-9 reactions. With two hidden species in each, data on the observed species alone allows
+other structures within the threshold.
+
+**R4, curated library only (2026-12-10).** `tests/data/r4_curated.ant` is a hand-made library in plbuild's
+curated.ant format with no templates: twelve curated processes for a three-tier cascade R -> K -> T in one
+compartment (activation and inactivation of R, phosphorylation and dephosphorylation of K and T, plus six
+alternatives the true model doesn't use: a bypass from Ra to T, K autophosphorylation, Ra internalization, feedback
+from Tp to Ra, Tp degradation, R synthesis). The true model `tests/data/models/r4_cascade.ant` uses six of them with
+parameters off from the library values by factors of 1.5 to 5; all six species are observed.
+`evolve_trial ... r4_cascade.ant N --library r4_curated.ant` runs it (`--templates` adds the 16 templates).
+24 runs each, 6 processes at once:
+
+| Library | `speciation.distance_threshold` | Converged | Per usable model on 6 cores | True structure | True topology | Mean niches |
+| --- | --- | --- | --- | --- | --- | --- |
+| curated only | 1.0 (default) | 9/24 | 9.4 s | 0 | 5 | 1-2 |
+| curated only | 0.5 | 18/24 | 2.8 s | 1 | 11 | 2-8 |
+| curated only | 0.3 | 23/24 | 1.3 s | 3 | 7 | 8-15 |
+| curated + 16 templates | 1.0 (default) | 24/24 | 1.2 s | 0 | 3 | |
+
+From the true structure with every parameter x3 it converges in 0.6 s with the true structure. The failures at
+the default distance are one-niche populations stuck at F 0.02-0.14 on a wrong variant (e.g. feedback in place of
+receptor inactivation and no K dephosphorylation), which needs several processes swapped at once. With a small
+curated library models differ by one or two reactions (distance 2/6 = 0.33), so at 1.0 every model shares one
+niche and speciation stops protecting alternatives; the default 1.0 was chosen for R2's anonymous reactions,
+where models differ much more. A good threshold depends on how far apart models are, so a single default doesn't
+suit both. Converged models often use a look-alike process, most often the bypass Ra -> T in place of Kp -> T,
+which fits the data within the threshold.
+
+Open: R2 throughput (26.5 s against 20 s); whether usable models should resemble the true structure (R2-R5);
+the distance threshold for small curated libraries (R4).
 Settled with the PI: the R1 criterion and what R2 is (2026-12-01), no LM (2026-12-03).
 
 ## Performance baseline (M1)

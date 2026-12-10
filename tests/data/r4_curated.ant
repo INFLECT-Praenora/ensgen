@@ -1,0 +1,204 @@
+// ============================================================================
+// EnsGen process library
+// Hand-made for reference problem R4 (spec section 13): a small curated library in the
+// format plbuild writes, with no templates. A three-tier cascade R -> K -> T on one compartment
+// `cell`. Six entries make the true model (tests/data/models/r4_cascade.ant); six more are
+// plausible alternatives (bypass, autophosphorylation, degradation, feedback, synthesis) that
+// the true model doesn't use. Library values are deliberately off from the true values (by
+// factors of 1.5 to 5); bounds are value / 100 to value x 100, as plbuild writes them.
+// Hill coefficients are left out so every curated rate law is first order or Michaelis-Menten.
+//
+// Library time unit: minute
+// Curated processes from: hand-made (R4)
+// ============================================================================
+
+// ============================================================================
+// Curated processes (12)
+// ============================================================================
+
+// ----------------------------------------------------------------------------
+// Receptor activation by ligand
+// From R4 hand-made library, reaction R_ACT
+// consumes R_cell; produces Ra_cell
+//   ka = 0.1, allowed 0.001 to 10  (activation rate constant)
+// ----------------------------------------------------------------------------
+// @process P_R_ACT
+// @kind curated
+// @source R4:R_ACT
+R_cell in cell
+Ra_cell in cell
+J: R_cell => Ra_cell; ka*R_cell
+ka = 0.1
+// @bounds ka 0.001 10
+
+// ----------------------------------------------------------------------------
+// Receptor inactivation
+// From R4 hand-made library, reaction R_INACT
+// consumes Ra_cell; produces R_cell
+//   ki = 0.05, allowed 0.0005 to 5  (inactivation rate constant)
+// ----------------------------------------------------------------------------
+// @process P_R_INACT
+// @kind curated
+// @source R4:R_INACT
+R_cell in cell
+Ra_cell in cell
+J: Ra_cell => R_cell; ki*Ra_cell
+ki = 0.05
+// @bounds ki 0.0005 5
+
+// ----------------------------------------------------------------------------
+// Kinase phosphorylation by active receptor
+// From R4 hand-made library, reaction K_PHOS
+// consumes K_cell; produces Kp_cell; influenced by Ra_cell
+//   kc = 1, allowed 0.01 to 100  (catalytic rate constant)
+//   Km = 2, allowed 0.02 to 200  (Michaelis constant)
+// ----------------------------------------------------------------------------
+// @process P_K_PHOS
+// @kind curated
+// @source R4:K_PHOS
+K_cell in cell
+Kp_cell in cell
+Ra_cell in cell
+J: K_cell => Kp_cell; kc*Ra_cell*K_cell/(Km + K_cell)
+kc = 1
+Km = 2
+// @bounds kc 0.01 100
+// @bounds Km 0.02 200
+
+// ----------------------------------------------------------------------------
+// Kinase dephosphorylation
+// From R4 hand-made library, reaction K_DEPHOS
+// consumes Kp_cell; produces K_cell
+//   kd = 0.5, allowed 0.005 to 50  (dephosphorylation rate constant)
+// ----------------------------------------------------------------------------
+// @process P_K_DEPHOS
+// @kind curated
+// @source R4:K_DEPHOS
+K_cell in cell
+Kp_cell in cell
+J: Kp_cell => K_cell; kd*Kp_cell
+kd = 0.5
+// @bounds kd 0.005 50
+
+// ----------------------------------------------------------------------------
+// Target phosphorylation by kinase
+// From R4 hand-made library, reaction T_PHOS
+// consumes T_cell; produces Tp_cell; influenced by Kp_cell
+//   kc = 0.5, allowed 0.005 to 50  (catalytic rate constant)
+//   Km = 1, allowed 0.01 to 100  (Michaelis constant)
+// ----------------------------------------------------------------------------
+// @process P_T_PHOS
+// @kind curated
+// @source R4:T_PHOS
+Kp_cell in cell
+T_cell in cell
+Tp_cell in cell
+J: T_cell => Tp_cell; kc*Kp_cell*T_cell/(Km + T_cell)
+kc = 0.5
+Km = 1
+// @bounds kc 0.005 50
+// @bounds Km 0.01 100
+
+// ----------------------------------------------------------------------------
+// Target dephosphorylation
+// From R4 hand-made library, reaction T_DEPHOS
+// consumes Tp_cell; produces T_cell
+//   kd = 0.1, allowed 0.001 to 10  (dephosphorylation rate constant)
+// ----------------------------------------------------------------------------
+// @process P_T_DEPHOS
+// @kind curated
+// @source R4:T_DEPHOS
+T_cell in cell
+Tp_cell in cell
+J: Tp_cell => T_cell; kd*Tp_cell
+kd = 0.1
+// @bounds kd 0.001 10
+
+// ----------------------------------------------------------------------------
+// Target phosphorylation by active receptor (bypass)
+// From R4 hand-made library, reaction T_PHOS_R
+// consumes T_cell; produces Tp_cell; influenced by Ra_cell
+//   k = 0.05, allowed 0.0005 to 5  (rate constant)
+// ----------------------------------------------------------------------------
+// @process P_T_PHOS_R
+// @kind curated
+// @source R4:T_PHOS_R
+Ra_cell in cell
+T_cell in cell
+Tp_cell in cell
+J: T_cell => Tp_cell; k*Ra_cell*T_cell
+k = 0.05
+// @bounds k 0.0005 5
+
+// ----------------------------------------------------------------------------
+// Kinase autophosphorylation
+// From R4 hand-made library, reaction K_AUTO
+// consumes K_cell; produces Kp_cell
+//   k = 0.01, allowed 0.0001 to 1  (rate constant)
+// ----------------------------------------------------------------------------
+// @process P_K_AUTO
+// @kind curated
+// @source R4:K_AUTO
+K_cell in cell
+Kp_cell in cell
+J: K_cell => Kp_cell; k*K_cell
+k = 0.01
+// @bounds k 0.0001 1
+
+// ----------------------------------------------------------------------------
+// Active receptor internalization
+// From R4 hand-made library, reaction RA_DEG
+// consumes Ra_cell
+//   kd = 0.05, allowed 0.0005 to 5  (degradation rate constant)
+// ----------------------------------------------------------------------------
+// @process P_RA_DEG
+// @kind curated
+// @source R4:RA_DEG
+Ra_cell in cell
+J: Ra_cell => ; kd*Ra_cell
+kd = 0.05
+// @bounds kd 0.0005 5
+
+// ----------------------------------------------------------------------------
+// Receptor inactivation by phosphorylated target (feedback)
+// From R4 hand-made library, reaction R_FB
+// consumes Ra_cell; produces R_cell; influenced by Tp_cell
+//   k = 0.02, allowed 0.0002 to 2  (rate constant)
+// ----------------------------------------------------------------------------
+// @process P_R_FB
+// @kind curated
+// @source R4:R_FB
+R_cell in cell
+Ra_cell in cell
+Tp_cell in cell
+J: Ra_cell => R_cell; k*Tp_cell*Ra_cell
+k = 0.02
+// @bounds k 0.0002 2
+
+// ----------------------------------------------------------------------------
+// Phosphorylated target degradation
+// From R4 hand-made library, reaction TP_DEG
+// consumes Tp_cell
+//   kd = 0.05, allowed 0.0005 to 5  (degradation rate constant)
+// ----------------------------------------------------------------------------
+// @process P_TP_DEG
+// @kind curated
+// @source R4:TP_DEG
+Tp_cell in cell
+J: Tp_cell => ; kd*Tp_cell
+kd = 0.05
+// @bounds kd 0.0005 5
+
+// ----------------------------------------------------------------------------
+// Receptor synthesis
+// From R4 hand-made library, reaction R_SYN
+// produces R_cell
+//   k0 = 0.1, allowed 0.001 to 10  (synthesis rate)
+// ----------------------------------------------------------------------------
+// @process P_R_SYN
+// @kind curated
+// @source R4:R_SYN
+R_cell in cell
+J: => R_cell; k0
+k0 = 0.1
+// @bounds k0 0.001 10

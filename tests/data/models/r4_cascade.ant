@@ -1,0 +1,37 @@
+// R4: three-tier cascade R -> K -> T built only from the hand-made curated library tests/data/r4_curated.ant
+// (six of its twelve entries; parameters off from the library values, within its bounds). All six species observed.
+model ensgen_model
+  compartment cell = 1
+  species R_cell in cell = 5  // @species R observed 0.001 1000
+  species Ra_cell in cell = 0  // @species Ra observed 0.001 1000
+  species K_cell in cell = 10  // @species K observed 0.001 1000
+  species Kp_cell in cell = 0  // @species Kp observed 0.001 1000
+  species T_cell in cell = 10  // @species T observed 0.001 1000
+  species Tp_cell in cell = 0  // @species Tp observed 0.001 1000
+  // @reaction P_R_ACT
+  // @source R4:R_ACT
+  J1: R_cell => Ra_cell; J1_ka*R_cell
+  // @reaction P_R_INACT
+  // @source R4:R_INACT
+  J2: Ra_cell => R_cell; J2_ki*Ra_cell
+  // @reaction P_K_PHOS
+  // @source R4:K_PHOS
+  J3: K_cell => Kp_cell; J3_kc*Ra_cell*K_cell/(J3_Km + K_cell)
+  // @reaction P_K_DEPHOS
+  // @source R4:K_DEPHOS
+  J4: Kp_cell => K_cell; J4_kd*Kp_cell
+  // @reaction P_T_PHOS
+  // @source R4:T_PHOS
+  J5: T_cell => Tp_cell; J5_kc*Kp_cell*T_cell/(J5_Km + T_cell)
+  // @reaction P_T_DEPHOS
+  // @source R4:T_DEPHOS
+  J6: Tp_cell => T_cell; J6_kd*Tp_cell
+  J1_ka = 0.3  // @bounds 0.001 10
+  J2_ki = 0.1  // @bounds 0.0005 5
+  J3_kc = 0.5  // @bounds 0.01 100
+  J3_Km = 5  // @bounds 0.02 200
+  J4_kd = 0.2  // @bounds 0.005 50
+  J5_kc = 0.3  // @bounds 0.005 50
+  J5_Km = 4  // @bounds 0.01 100
+  J6_kd = 0.15  // @bounds 0.001 10
+end
