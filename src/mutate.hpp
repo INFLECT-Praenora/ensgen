@@ -26,6 +26,8 @@ struct MutationSettings {
     double new_param_span = 1;        // mutate.new_param.span: a new anonymous parameter starts log-uniform within
                                       // its library value x 10^(+-span) (0: within its bounds, as in the spec)
     bool observed_from_data = true;   // init.observed_from_data: observed initial values are not evolved
+    bool require_connected = true;    // mutate.require_connected: a structural change may not leave species in a
+                                      // subnetwork with no observed species (or add to one)
 };
 MutationSettings mutation_settings(const Config& c);
 
@@ -90,6 +92,10 @@ Model prepare_seed(const Model& seed, const MutationContext& ctx);
 
 // Checks every structural invariant; returns "" if the model is valid, else what is wrong.
 std::string validate_model(const Model& m, const MutationContext& ctx);
+
+// Species in connected subnetworks (reactions, including regulators, link their species) that contain no observed
+// species. Such species can't affect the fit.
+int unanchored_species(const Model& m);
 
 int hidden_count(const Model& m);
 

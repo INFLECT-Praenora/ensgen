@@ -137,6 +137,65 @@ TEST_CASE("property: 10,000 random mutations on random models always give a vali
     }
 }
 
+TEST_CASE("connectivity: no subnetwork without an observed species, unless switched off") {
+    for (bool require : {true, false}) {
+        MutationSettings s = small_limits();
+        s.structural_prob = 0.6;
+        s.new_hidden_prob = 0.5;  // many new hidden species, so floating parts would be common
+        s.require_connected = require;
+        MutationContext ctx = context(s);
+        Rng rng(11);
+        int floating_models = 0;
+        for (int model = 0; model < 50; ++model) {
+            Model m = random_model(ctx, rng);
+            bool floating = unanchored_species(m) > 0;
+            for (int k = 0; k < 100; ++k) {
+                mutate(m, ctx, rng);
+                floating = floating || unanchored_species(m) > 0;
+            }
+            floating_models += floating ? 1 : 0;
+        }
+        CAPTURE(require);
+        if (require)
+            CHECK(floating_models == 0);
+        else
+            CHECK(floating_models > 0);
+    }
+}
+
+TEST_CASE("connectivity: unanchored species counts species cut off from every observed species") {
+    MutationContext ctx = context();
+    Rng rng(5);
+    Model m = with_reactions(ctx, rng, 3);
+    CHECK(unanchored_species(m) == 0);
+    // Copy one reaction onto two new hidden species: those two are cut off.
+    Species h = m.species.back();
+    h.kind = SpeciesKind::Hidden;
+    h.id = "Q1_cell", h.entity = "Q1", h.compartment = 0;
+    int q1 = m.add_species(h);
+    h.id = "Q2_cell", h.entity = "Q2";
+    int q2 = m.add_species(h);
+    CHECK(unanchored_species(m) == 2);  // species in no reaction count too
+    const ProcessEntry* e = nullptr;
+    for (const ProcessEntry* x : ctx.anonymous)
+        if (x->species.size() == 2 && x->consumed.size() == 1 && x->produced.size() == 1) e = x;
+    REQUIRE(e);
+    std::vector<int> slots(2);
+    slots[static_cast<size_t>(e->consumed[0].slot)] = q1;
+    slots[static_cast<size_t>(e->produced[0].slot)] = q2;
+    std::vector<ParamValue> v;
+    for (const auto& p : e->params) v.push_back({1, p.lower, p.upper});
+    m.add_reaction("J99", e->id, e->rate, slots, {{q1, 1}}, {{q2, 1}}, v);
+    CHECK(unanchored_species(m) == 2);
+    // A regulator from an observed species ties them to the rest.
+    const ProcessEntry& mod = *ctx.modifiers[0];
+    std::vector<ParamValue> mv;
+    for (const auto& p : mod.params) mv.push_back({1, p.lower, p.upper});
+    m.add_multiplier(static_cast<int>(m.reactions.size()) - 1, mod.multiplier, mod.id, mod.rate,
+                     m.find_species("ERK_cell"), mv);
+    CHECK(unanchored_species(m) == 0);
+}
+
 TEST_CASE("random initialization: every observed species is in a reaction") {
     MutationContext ctx = context();
     Rng rng(3);
@@ -177,6 +236,7 @@ TEST_CASE("add reaction: curated at source values, anonymous log-uniform within 
         s.curated_fraction = 0;
         s.new_hidden_prob = 1;
         s.max_hidden = 50;
+        s.require_connected = false;  // a reaction of new hidden species only is a floating subnetwork
         MutationContext ctx = context(s);
         Rng rng(5);
         Model m = ctx.empty_model();

@@ -176,3 +176,37 @@ TEST_CASE("on convergence, the member is the converged model selection prefers: 
     CHECK(r1.best.reactions.size() == 2);  // penalty: the simpler model that fits
     CHECK(r1.fitness == doctest::Approx(fs));
 }
+
+TEST_CASE("reduction drops a reaction the fit doesn't need and keeps the ones it needs") {
+    Model truth = r1_truth();
+    auto data = r1_data(truth);
+    FitnessData fd = prepare_fitness(data, 0.1);
+    auto comps = std::make_shared<const std::vector<Compartment>>(truth.compartments());
+    MutationContext ctx(templates(), comps, {"A_cell", "B_cell", "C_cell"}, 1e-3, 1e3, MutationSettings{});
+    Integrator integ;
+    FitnessScratch scratch;
+    const FitnessOptions opt = settings().fitness;
+
+    // The true model is already minimal: nothing can go.
+    Model m = prepare_seed(truth, ctx);
+    m.rebuild();
+    double f = fitness(m, fd, integ, opt, scratch);
+    REQUIRE(f < 1);
+    CHECK(reduce_model(m, f, ctx, fd, integ, opt, 1.0) == 0);
+    CHECK(m.reactions.size() == 2);
+
+    // Add a degradation of C that is far too slow to matter: it is removed, the chain stays.
+    const ProcessEntry* deg = templates().find("A_DEG");
+    REQUIRE(deg != nullptr);
+    const int c = m.find_species("C_cell");
+    std::vector<ParamValue> v;
+    for (const auto& p : deg->params) v.push_back({1e-6, p.lower, p.upper});
+    m.add_reaction("J3", deg->id, deg->rate, {c}, {{c, 1}}, {}, v);
+    m.rebuild();
+    f = fitness(m, fd, integ, opt, scratch);
+    REQUIRE(f < 1);
+    CHECK(reduce_model(m, f, ctx, fd, integ, opt, 1.0) == 1);
+    CHECK(m.reactions.size() == 2);
+    CHECK(m.find_reaction("J3") < 0);
+    CHECK(f < 1);
+}

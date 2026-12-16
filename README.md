@@ -115,6 +115,13 @@ Mutation follows spec section 7. Choices the spec leaves open:
 - Evolvable initial values (hidden species, and observed ones when `init.observed_from_data` is false) range
   over a span the caller gives the mutation context; ensemble runs will derive it from the data scale (M7).
 - An operator that would duplicate a reaction's signature counts as having nothing to act on and is redrawn.
+- **Not in the spec: no free-floating subnetworks** (`mutate.require_connected`, default on). Reactions (with their
+  regulators) link species into connected subnetworks; a structural change is redrawn if it leaves more species
+  in subnetworks without an observed species than before (e.g. an anonymous H1 -> H2, a curated process none of
+  whose species are in the model yet, or removing the only reaction that tied a hidden chain to the rest). Such
+  species can't affect the fit and only add size. Comparing with the model before lets a seed model that already
+  has such parts be edited. Template roles stay free otherwise: any of them may be a new hidden species as long
+  as one joins the rest.
 - **Not in the spec: rebind** (`mutate.rebind.weight`, default 1). Moves one species of an anonymous reaction to
   another species of the same compartment (or to a new hidden species), keeping the template and the parameter
   values. It turns a wrong link such as S1 -> S4 into S1 -> S2 in one step, where the spec's operators need a
@@ -168,7 +175,7 @@ Intel Core i7-9700. Results on 2026-11-30:
 | R1, random initialization | 19/20 | 0 | 2 | 305 | 8.7 s |
 | R1, random initialization, LM on | 20/20 | 0 | 0 | 35 | 6.8 s |
 | R1, LM on, `init.reactions` 2, `fitness.threshold` 0.001 | 20/20 | 2 | 5 | 241 | 24.8 s |
-| R3, true structure with parameters x3 | 10/10 | 10 | 10 | 2 | 0.04 s |
+| R3 (old model, see 2026-12-12), true structure with parameters x3 | 10/10 | 10 | 10 | 2 | 0.04 s |
 | R3, true structure with parameters x3, LM on | 10/10 | 1 | 10 | 1 | 0.22 s |
 
 "True structure" means the best model contains every reaction of the true model with the same template;
@@ -238,7 +245,7 @@ them are now the library defaults; `evolve_trial` only adds σ = 1 and `fitness.
 | `mutate.remove_reaction.weight` | 1 | 2 |
 | `mutate.param.per_param_prob` | 0.3 | 0.1 |
 | `fitness.complexity_weight` | 0 | 0.01 |
-| `speciation.distance_threshold` | 0.3 (0.7 in M6) | 1.0 |
+| `speciation.distance_threshold` | 0.3 (0.7 in M6) | 1.0 (start value since `speciation.target_niches` 10, 2026-12-12) |
 | `population.size` | 100 | 50 |
 | `integrator.rtol`, `atol` | 1e-6, 1e-9 | 1e-4, 1e-7 |
 | `run.max_generations` | 2000 | 10000 |
@@ -270,7 +277,51 @@ at once), 6 runs each. Both were only tested from a perturbed true structure bef
 | R5 (saturating and regulated kinetics, 2 hidden species) | 6/6 | 21 s | 0.6 s | 0/6 |
 
 Converged models have 4-9 reactions. With two hidden species in each, data on the observed species alone allows
-other structures within the threshold.
+other structures within the threshold. (Corrected 2026-12-12, below: for R3 the true structure couldn't be found at
+all, and "true topology" never matched hidden species by name.)
+
+**Checks of R1-R5 (2026-12-12).** Defaults, σ = 1, 6 processes at once, 24 runs each unless stated.
+
+- **`evolve_trial` matched hidden species by id**, but EnsGen names new hidden species `H<k>`, so a true model with
+  hidden species other than transport copies (R3's Rec, R5's E and I) could never count as recovered. Structure and
+  topology now try every renaming of the model's hidden species to the truth's (same compartment). R5 recounted:
+  24/24 converged, true topology still 0/24, so its conclusion stands.
+- **R1 criterion without LM.** The 5/20 above was with LM on, which no longer counts. At `fitness.threshold` 0.001,
+  pure GA: 19/24 converged, true topology in 8, true structure in 2. Criterion (true topology in at least 1 of 20)
+  met.
+- **R3 model changed** (`tests/data/models/r3_two_compartments.ant`). The old one couldn't serve as a structure
+  test: (1) its exchange reaction Cyt_tissue -> Rec_tissue joins two different entities, which EnsGen never
+  generates (exchange and transport templates only join copies of one entity in two compartments); (2) the drug's
+  activation of Cyt synthesis (K = 1.5) sat at 0.997-0.999 from t = 2 on, so constant synthesis fitted as well
+  (F = 1.3e-4 from the exact truth, and the complexity penalty dropped the regulator at generation 0). Now: one
+  hidden species as in the spec (Drug_tissue), Rec and the exchange removed, K = 30 (activation 0.45-0.72 over the
+  data, Cyt rises then falls). From the exact truth the true structure is kept (4/4).
+
+  | New R3 | Converged | Per usable model on 6 cores | Median generations | Median reactions | True topology |
+  | --- | --- | --- | --- | --- | --- |
+  | threshold 0.01 | 24/24 | 3.9 s | 850 | 7 | 0 |
+  | threshold 0.001 | 17/24 | 17.2 s | 3733 | 8 | 0 |
+
+  With two observed species, models of 7-12 reactions and up to five hidden species fit as well; from the truth with
+  parameters x3 the search also drifts to such models (or replaces Cyt degradation by transport to an unobserved
+  Cyt_blood, which is equivalent). So R3 now fails structure recovery for the same reason as R2 and R5 (extra
+  reactions and look-alike structures), not because of the test model.
+- **Model reduction (`run.reduce`, off by default; not in the spec).** As in ModelEvolver, the converged member is
+  pruned: each round removes the one reaction or regulator whose removal gives the lowest F, as long as F stays below
+  `fitness.threshold` and nothing is cut off from the observed species; parameters are not refitted. Same seeds as
+  the runs above, so evolution is identical and only the pruning differs (24 runs each):
+
+  | Test | Models pruned | Mean reactions before / after | Per usable model on 6 cores (without / with) | True topology |
+  | --- | --- | --- | --- | --- |
+  | R1 | 0/24 | 5.5 / 5.5 | 3.0 / 3.1 s | 7 / 7 |
+  | R2 | 2/24 | 13.8 / 13.7 | 22.2 / 22.8 s | 0 / 0 |
+  | R3 (new) | 7/24 | 8.3 / 8.0 | 3.9 / 3.9 s | 0 / 0 |
+  | R5 | 1/24 | 5.8 / 5.8 | 0.3 / 0.3 s | 0 / 0 |
+
+  It barely removes anything: runs stop as soon as F drops below the threshold, so the member sits just under it
+  (F about 0.009 against 0.01), and without refitting the parameters almost any removal pushes F over. Removals
+  that cost nothing are already taken out during the run by the complexity penalty. The extra reactions are ones
+  the fit uses with the current parameters, so pruning would need the parameters refitted after each removal.
 
 **R4, curated library only (2026-12-10).** `tests/data/r4_curated.ant` is a hand-made library in plbuild's
 curated.ant format with no templates: twelve curated processes for a three-tier cascade R -> K -> T in one
@@ -297,8 +348,28 @@ where models differ much more. A good threshold depends on how far apart models 
 suit both. Converged models often use a look-alike process, most often the bypass Ra -> T in place of Kp -> T,
 which fits the data within the threshold.
 
-Open: R2 throughput (26.5 s against 20 s); whether usable models should resemble the true structure (R2-R5);
-the distance threshold for small curated libraries (R4).
+**Adaptive distance threshold (2026-12-12; `speciation.target_niches`, now 10 by default; not in the spec).** Each
+generation the threshold moves by `speciation.threshold_step` (0.05) toward the target niche count, starting from
+`speciation.distance_threshold` and kept within [step, 2]. Same setup as above (6 processes at once, σ = 1,
+threshold 0.01), 24 runs each (`--seed` 1000, 2000, ..., 6000, 4 runs per process; R2 adds 1500, ..., 6500 for 48); "fixed" is the old default 1.0:
+
+| Test | Fixed 1.0: converged, per usable model on 6 cores | Target 10 | Mean threshold with target 10 | True topology fixed / 10 |
+| --- | --- | --- | --- | --- |
+| R1 | 24/24, 2.3 s | 24/24, 1.2 s | 0.88 | 2 / 7 |
+| R2 (48 runs) | 43/48, 28.8 s | 43/48, 26.5 s | 0.67 | 0 / 0 |
+| R3 | 23/24, 3.3 s | 24/24, 1.9 s | 0.76 | 0 / 0 |
+| R4, curated only | 8/24, 11.4 s | 23/24, 1.5 s | 0.25 | 3 / 2 |
+| R4, curated + templates | 24/24, 1.6 s | 24/24, 1.4 s | 0.85 | 1 / 2 |
+| R5 | 24/24, 0.4 s | 24/24, 0.2 s | 0.97 | 0 / 0 |
+
+For R4 (curated only) the adaptive threshold matches the hand-picked fixed 0.3 (23/24, 1.4 s), so one default now
+suits both R2 and small curated libraries. A target of 5 niches did as well on R4 (23/24, 1.6 s) but worse on R2
+(21/24, 40.7 s on the first seed set); 15 gave R2 27.9 s (24 runs). On R2 the gain is within run-to-run noise: the
+two seed sets of 24 gave 32.5 / 25.2 s fixed and 23.7 / 29.6 s with target 10.
+**R2 is further from 20 s than the 22-26 s above:** those were single sets of 24 runs; over 48 runs on new seeds the
+old default gives 28.8 s, so a set of 24 can be off by several seconds either way.
+
+Open: R2 throughput (about 27 s against 20 s); whether usable models should resemble the true structure (R2-R5).
 Settled with the PI: the R1 criterion and what R2 is (2026-12-01), no LM (2026-12-03).
 
 ## Performance baseline (M1)

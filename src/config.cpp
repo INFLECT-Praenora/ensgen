@@ -65,6 +65,7 @@ std::vector<KeyDef> make_table() {
         I("ensemble.max_failed_runs", 100, 0),
         I("run.max_generations", 10000, 1),
         I("run.resume_max_generations", 10000, 1),
+        B("run.reduce", false),
         I("population.size", 50, 2),
         S("init.mode", "random", {"random", "seed"}),
         I("init.reactions", 6, 1),
@@ -80,11 +81,16 @@ std::vector<KeyDef> make_table() {
         // near-singleton niches (R1 from random init converged 13/20 at 0.3, 19/20 at 0.7).
         D("speciation.distance_threshold", 1.0, 0.0, false, 2.0),
         I("speciation.stagnation_generations", 50, 1),
+        // Adaptive distance threshold (not in the spec), on since 2026-12-12: a fixed threshold suits R2 (1.0)
+        // and small curated libraries (R4, 0.3) differently; steering toward 10 niches serves both.
+        I("speciation.target_niches", 10, 0),
+        D("speciation.threshold_step", 0.05, 0.0, true, 2.0),
         Prob("mutate.structural.prob", 0.3),
         Prob("mutate.param.per_param_prob", 0.1),
         D("mutate.param.scale", 0.2, 0.0, true),
         Prob("mutate.curated_fraction", 0.5),
         Prob("mutate.new_hidden_species.prob", 0.2),
+        B("mutate.require_connected", true),
         D("mutate.add_reaction.weight", 1.0, 0.0),
         D("mutate.remove_reaction.weight", 2.0, 0.0),
         D("mutate.change_ratelaw.weight", 1.0, 0.0),

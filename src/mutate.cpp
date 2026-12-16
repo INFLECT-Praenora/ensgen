@@ -37,6 +37,8 @@ MutationSettings mutation_settings(const Config& c) {
     s.max_hidden = i("network.max_hidden_species");
     s.init_reactions = i("init.reactions");
     s.observed_from_data = std::get<bool>(b);
+    c.get("mutate.require_connected", KeyType::Bool, b);
+    s.require_connected = std::get<bool>(b);
     return s;
 }
 
@@ -369,6 +371,30 @@ bool op_rebind(Model& m, const MutationContext& ctx, Rng& rng) {
 
 }  // namespace
 
+int unanchored_species(const Model& m) {
+    const size_t n = m.species.size();
+    std::vector<size_t> parent(n);
+    for (size_t i = 0; i < n; ++i) parent[i] = i;
+    auto find = [&](size_t x) {
+        while (parent[x] != x) x = parent[x] = parent[parent[x]];
+        return x;
+    };
+    for (const auto& r : m.reactions) {
+        std::vector<int> touched(r.slots.begin(), r.slots.end());
+        for (const auto& c : r.consumed) touched.push_back(c.species);
+        for (const auto& c : r.produced) touched.push_back(c.species);
+        for (const auto& x : r.multipliers) touched.push_back(x.species);
+        for (size_t k = 1; k < touched.size(); ++k)
+            parent[find(static_cast<size_t>(touched[k]))] = find(static_cast<size_t>(touched[0]));
+    }
+    std::vector<char> anchored(n, 0);
+    for (size_t i = 0; i < n; ++i)
+        if (m.species[i].kind == SpeciesKind::Observed) anchored[find(i)] = 1;
+    int count = 0;
+    for (size_t i = 0; i < n; ++i) count += anchored[find(i)] ? 0 : 1;
+    return count;
+}
+
 MutationContext::MutationContext(const ProcessLibrary& lib, std::shared_ptr<const std::vector<Compartment>> compartments,
                                  std::vector<std::string> observed, double init_lower, double init_upper,
                                  MutationSettings settings)
@@ -460,6 +486,9 @@ bool apply_operator(Model& m, Operator op, const MutationContext& ctx, Rng& rng,
     std::set<std::string> sigs;
     for (const auto& r : c.reactions)
         if (!sigs.insert(reaction_signature(c, r)).second) return false;
+    // No free-floating subnetworks: species cut off from every observed species can't affect the fit. Compared
+    // with the model before, so a seed that already has some can still be edited (and lose them).
+    if (ctx.settings().require_connected && unanchored_species(c) > unanchored_species(m)) return false;
     c.rebuild();
     m = std::move(c);
     return true;

@@ -126,6 +126,7 @@ TEST_CASE("niche counts in a run stay within bounds, and a run keeps its best mo
         s.max_generations = 15;
         s.threshold = 0;  // run every generation
         s.distance_threshold = threshold;
+        s.target_niches = 0;  // fixed threshold
         s.stagnation_generations = 3;
         Rng rng(9);
         std::vector<GenerationInfo> info;
@@ -138,5 +139,30 @@ TEST_CASE("niche counts in a run stay within bounds, and a run keeps its best mo
             if (threshold == 2.0) CHECK(info[k].niches == 1);
         }
         CHECK(r.generations == 15);
+    }
+
+    SUBCASE("adaptive threshold moves toward the target niche count") {
+        RunSettings s;
+        s.population = 20;
+        s.max_generations = 40;
+        s.threshold = 0;
+        s.stagnation_generations = 1000;
+        s.distance_threshold = 2.0;  // one niche at first
+        s.target_niches = 5;
+        s.threshold_step = 0.1;
+        Rng rng(9);
+        std::vector<GenerationInfo> info;
+        run_single(ctx, fd, s, rng, integ, {}, [&](const GenerationInfo& g) { info.push_back(g); });
+        REQUIRE(info.size() == 41);
+        CHECK(info[0].distance_threshold == 2.0);
+        CHECK(info[0].niches == 1);
+        CHECK(info[1].distance_threshold < 2.0);  // too few niches: the threshold drops
+        double lo = 2.0;
+        for (const auto& g : info) {
+            CHECK(g.distance_threshold >= 0.1 - 1e-12);
+            lo = std::min(lo, g.distance_threshold);
+        }
+        CHECK(lo < 2.0);
+        CHECK(info.back().niches > 1);
     }
 }

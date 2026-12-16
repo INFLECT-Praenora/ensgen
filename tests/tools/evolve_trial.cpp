@@ -11,6 +11,8 @@
 //     --population N       population.size                      (library default)
 //     --distance X         speciation.distance_threshold        (library default)
 //     --stagnation N       speciation.stagnation_generations    (library default)
+//     --target-niches N    speciation.target_niches             (library default)
+//     --threshold-step X   speciation.threshold_step            (library default)
 //     --complexity X       fitness.complexity_weight            (library default)
 //     --early-stop         fitness.early_stop on                (library default off)
 //     --init-reactions N   init.reactions                       (library default)
@@ -19,6 +21,8 @@
 //     --param-scale X      mutate.param.scale                   (library default)
 //     --param-span X       mutate.new_param.span                (library default)
 //     --new-hidden X       mutate.new_hidden_species.prob       (library default)
+//     --reduce             run.reduce on: prune each converged member (library default off)
+//     --allow-floating     mutate.require_connected off         (library default on)
 //     --remove-weight X    mutate.remove_reaction.weight        (library default)
 //     --rebind X           mutate.rebind.weight                 (library default)
 //     --max-hidden N       network.max_hidden_species           (library default)
@@ -27,6 +31,9 @@
 //     --trace N            print the best F and niche count every N generations
 //     --print              print each best model's structure
 //     --export DIR         write each run's best model to DIR/run_NN.ant (DIR must exist)
+//     --fit-until T        fit only the data at t <= T (the data still run to t = 20); prints each converged
+//                          run's forecast error on t > T
+//     --forecast FILE      write the truth and every run's best model, simulated over t = 0..20, as CSV
 //     --library FILE       process library file, relative to DATA_DIR (default: the 16 templates, see below)
 //     --templates          with --library, also include the 16 templates
 //
@@ -38,7 +45,7 @@
 // The library is the template part of tests/data/bianconi2012_pool.ant unless --library is given. Data: every observed species at
 // t = 0, 1, ..., 20 without noise. "true structure" compares structural signatures (template, bound species,
 // multipliers); "true topology" compares only which species each reaction consumes and produces, so an
-// equivalent rate law (A_MM with a large Km for A_CONV) still counts.
+// equivalent rate law (A_MM with a large Km for A_CONV) still counts. Both match hidden species up to renaming.
 #include "export.hpp"
 #include "run.hpp"
 
@@ -49,6 +56,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <functional>
+#include <limits>
 #include <set>
 #include <sstream>
 #include <string>
@@ -75,6 +84,42 @@ std::set<std::string> topology(const Model& m) {
     return t;
 }
 
+// Copies of `m` with its hidden species renamed after the truth's: every way of giving each hidden species of the
+// truth a distinct hidden species of `m` in the same compartment (EnsGen names new hidden species H<k>, so ids alone
+// never match). Hidden species left over get placeholder names. No copies if `m` has too few hidden species.
+std::vector<Model> renamings(const Model& truth, const Model& m) {
+    std::vector<int> th, mh;
+    for (size_t i = 0; i < truth.species.size(); ++i)
+        if (truth.species[i].kind == SpeciesKind::Hidden) th.push_back(static_cast<int>(i));
+    Model base = m;
+    for (size_t i = 0; i < base.species.size(); ++i)
+        if (base.species[i].kind == SpeciesKind::Hidden) {
+            mh.push_back(static_cast<int>(i));
+            base.species[i].id = "?" + std::to_string(i);
+        }
+    std::vector<Model> out;
+    std::vector<int> pick(th.size(), -1);
+    std::vector<char> used(mh.size(), 0);
+    auto comp = [](const Model& x, int s) { return x.compartments()[static_cast<size_t>(x.species[static_cast<size_t>(s)].compartment)].name; };
+    std::function<void(size_t)> go = [&](size_t k) {
+        if (k == th.size()) {
+            Model c = base;
+            for (size_t j = 0; j < th.size(); ++j)
+                c.species[static_cast<size_t>(mh[static_cast<size_t>(pick[j])])].id = truth.species[static_cast<size_t>(th[j])].id;
+            out.push_back(std::move(c));
+            return;
+        }
+        for (size_t j = 0; j < mh.size(); ++j)
+            if (!used[j] && comp(base, mh[j]) == comp(truth, th[k])) {
+                used[j] = 1, pick[k] = static_cast<int>(j);
+                go(k + 1);
+                used[j] = 0;
+            }
+    };
+    go(0);
+    return out;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -91,8 +136,9 @@ int main(int argc, char** argv) {
     bool print = false;
     uint64_t seed0 = 1;
     long trace = 0;
-    std::string export_dir, library_file;
+    std::string export_dir, forecast_file, library_file;
     bool with_templates = false;
+    double fit_until = 1e300;
     for (int i = 4; i < argc; ++i) {
         std::string a = argv[i];
         auto val = [&] { return i + 1 < argc ? std::atof(argv[++i]) : 0.0; };
@@ -108,6 +154,8 @@ int main(int argc, char** argv) {
         else if (a == "--structural") ms.structural_prob = val();
         else if (a == "--max-hidden") ms.max_hidden = static_cast<int>(val());
         else if (a == "--stagnation") rs.stagnation_generations = static_cast<int>(val());
+        else if (a == "--target-niches") rs.target_niches = static_cast<int>(val());
+        else if (a == "--threshold-step") rs.threshold_step = val();
         else if (a == "--per-param") ms.per_param_prob = val();
         else if (a == "--param-scale") ms.param_scale = val();
         else if (a == "--new-hidden") ms.new_hidden_prob = val();
@@ -115,14 +163,18 @@ int main(int argc, char** argv) {
         else if (a == "--remove-weight") ms.weights[1] = val();
         else if (a == "--trace") trace = static_cast<long>(val());
         else if (a == "--early-stop") rs.early_stop = true;
+        else if (a == "--allow-floating") ms.require_connected = false;
+        else if (a == "--reduce") rs.reduce = true;
         else if (a == "--rtol") rs.fitness.sim.rtol = val();
         else if (a == "--atol") rs.fitness.sim.atol = val();
         else if (a == "--max-steps") rs.fitness.sim.max_steps = static_cast<long>(val());
         else if (a == "--seed") seed0 = static_cast<uint64_t>(val());
         else if (a == "--print") print = true;
         else if (a == "--export" && i + 1 < argc) export_dir = argv[++i];
+        else if (a == "--fit-until") fit_until = val();
         else if (a == "--library" && i + 1 < argc) library_file = argv[++i];
         else if (a == "--templates") with_templates = true;
+        else if (a == "--forecast" && i + 1 < argc) forecast_file = argv[++i];
         else {
             std::fprintf(stderr, "unknown option %s\n", a.c_str());
             return 2;
@@ -156,18 +208,47 @@ int main(int argc, char** argv) {
     so.rtol = 1e-10;
     so.atol = 1e-12;
     if (!integ.simulate(truth, y0, 0, times, out, so).ok()) return 1;
-    std::vector<double> vals;
+    std::vector<double> vals, all_vals, fit_times;
     double mx = 0;
-    for (size_t k = 0; k < times.size(); ++k)
+    for (size_t k = 0; k < times.size(); ++k) {
+        if (times[k] <= fit_until) fit_times.push_back(times[k]);
         for (const auto& id : obs) {
-            vals.push_back(out[k * truth.species.size() + static_cast<size_t>(truth.find_species(id))]);
+            all_vals.push_back(out[k * truth.species.size() + static_cast<size_t>(truth.find_species(id))]);
+            if (times[k] > fit_until) continue;
+            vals.push_back(all_vals.back());
             mx = std::max(mx, std::fabs(vals.back()));
         }
+    }
     DataStore store;
     store.set_species(obs);
     std::vector<double> sigmas;
     if (sigma > 0) sigmas.assign(vals.size(), sigma);
-    store.push(Push{obs, times, vals, sigmas, {}});
+    store.push(Push{obs, fit_times, vals, sigmas, {}});
+    // Forecast: simulate a model over all data times the way fitness does (observed species start at their data
+    // value at t = 0, hidden species at the model's own initial value).
+    std::ofstream fc;
+    if (!forecast_file.empty()) fc.open(forecast_file, std::ios::binary);
+    fc.precision(10);
+    if (fc.is_open()) fc << "run,converged,t,species,value\n";
+    auto forecast = [&](const Model& m, int run, bool converged, double& err_fit, double& err_after) {
+        err_fit = err_after = 0;
+        std::vector<double> my0, mout;
+        for (const auto& sp : m.species) my0.push_back(sp.initial);
+        for (size_t i = 0; i < obs.size(); ++i) my0[static_cast<size_t>(m.find_species(obs[i]))] = all_vals[i];
+        if (!integ.simulate(m, my0, 0, times, mout, so).ok()) {
+            err_fit = err_after = std::numeric_limits<double>::infinity();
+            return;
+        }
+        for (size_t k = 0; k < times.size(); ++k)
+            for (size_t i = 0; i < obs.size(); ++i) {
+                double v = mout[k * m.species.size() + static_cast<size_t>(m.find_species(obs[i]))];
+                double e = std::fabs(v - all_vals[k * obs.size() + i]);
+                double& err = times[k] > fit_until ? err_after : err_fit;
+                err = std::max(err, e);
+                if (fc.is_open())
+                    fc << run << ',' << (converged ? 1 : 0) << ',' << times[k] << ',' << obs[i] << ',' << v << '\n';
+            }
+    };
     FitnessData fd = prepare_fitness(store.current(), 0.1);
     auto comps = std::make_shared<const std::vector<Compartment>>(truth.compartments());
     MutationContext ctx(lib, comps, obs, mx * 1e-3, mx * 1e3, ms);
@@ -181,6 +262,10 @@ int main(int argc, char** argv) {
     }
 
     const auto truth_sig = signature(truth);
+    if (print) {
+        std::printf("true model:\n");
+        for (const auto& x : truth_sig) std::printf("        %s\n", x.c_str());
+    }
     const auto truth_topo = topology(truth);
     int conv = 0, exact = 0, topo = 0;
     std::vector<double> secs, gens;
@@ -188,19 +273,25 @@ int main(int argc, char** argv) {
     for (int r = 0; r < runs; ++r) {
         Rng rng(Rng::run_seed(seed0, r, 0));
         size_t niches = 0, ng = 0;
+        double dsum = 0;
         auto t0 = std::chrono::steady_clock::now();
         RunResult res = run_single(ctx, fd, rs, rng, integ, seeds, [&](const GenerationInfo& g) {
             niches += g.niches;
+            dsum += g.distance_threshold;
             ++ng;
             if (trace > 0 && g.generation % trace == 0)
                 std::printf("    gen %5ld best F %.4g niches %zu\n", g.generation, g.best, g.niches);
         });
         double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         total_sec += sec;
-        auto sig = signature(res.best);
-        auto tp = topology(res.best);
-        bool ex = res.converged && std::includes(sig.begin(), sig.end(), truth_sig.begin(), truth_sig.end());
-        bool to = res.converged && std::includes(tp.begin(), tp.end(), truth_topo.begin(), truth_topo.end());
+        bool ex = false, to = false;
+        if (res.converged)
+            for (const Model& c : renamings(truth, res.best)) {
+                auto sig = signature(c);
+                auto tp = topology(c);
+                ex = ex || std::includes(sig.begin(), sig.end(), truth_sig.begin(), truth_sig.end());
+                to = to || std::includes(tp.begin(), tp.end(), truth_topo.begin(), truth_topo.end());
+            }
         conv += res.converged;
         exact += ex;
         topo += to;
@@ -209,11 +300,19 @@ int main(int argc, char** argv) {
             gens.push_back(static_cast<double>(res.generations));
         }
         std::printf("run %2d: %-9s F=%-10.3g generations=%-5ld %6.2f s  reactions=%-2zu true structure=%d "
-                    "true topology=%d  mean niches=%.1f\n",
+                    "true topology=%d  mean niches=%.1f  mean distance=%.2f  hidden=%d  before reduce=%zu\n",
                     r, res.converged ? "converged" : "FAILED", res.fitness, res.generations, sec,
-                    res.best.reactions.size(), ex, to, static_cast<double>(niches) / ng);
+                    res.best.reactions.size(), ex, to, static_cast<double>(niches) / ng, dsum / ng,
+                    hidden_count(res.best), res.reactions_before_reduce);
+        if (fit_until < 1e300 || fc.is_open()) {
+            double ef, ea;
+            forecast(res.best, r, res.converged, ef, ea);
+            if (fit_until < 1e300)
+                std::printf("        max |error|: t <= %g (fitted) %.3g, t > %g (forecast) %.3g\n", fit_until, ef,
+                            fit_until, ea);
+        }
         if (print)
-            for (const auto& x : sig) std::printf("        %s\n", x.c_str());
+            for (const auto& x : signature(res.best)) std::printf("        %s\n", x.c_str());
         if (!export_dir.empty()) {
             char name[32];
             std::snprintf(name, sizeof name, "/run_%02d.ant", r);

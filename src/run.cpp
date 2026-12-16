@@ -24,6 +24,9 @@ RunSettings run_settings(const Config& c) {
     s.early_stop = std::get<bool>(get("fitness.early_stop", KeyType::Bool));
     s.distance_threshold = dbl("speciation.distance_threshold");
     s.stagnation_generations = static_cast<int>(i64("speciation.stagnation_generations"));
+    s.target_niches = static_cast<int>(i64("speciation.target_niches"));
+    s.threshold_step = dbl("speciation.threshold_step");
+    s.reduce = std::get<bool>(get("run.reduce", KeyType::Bool));
     s.fitness.sim.rtol = dbl("integrator.rtol");
     s.fitness.sim.atol = dbl("integrator.atol");
     s.fitness.sim.max_steps = static_cast<long>(i64("integrator.max_steps"));
@@ -111,6 +114,40 @@ std::vector<size_t> allocate_offspring(const std::vector<Niche>& niches, const s
     return count;
 }
 
+int reduce_model(Model& m, double& f, const MutationContext& ctx, const FitnessData& data, Integrator& integ,
+                 const FitnessOptions& opt, double threshold) {
+    FitnessScratch scratch;
+    int removals = 0;
+    for (;;) {
+        const int floating = ctx.settings().require_connected ? unanchored_species(m) : 0;
+        Model best_model;
+        double best_f = std::numeric_limits<double>::infinity();
+        auto consider = [&](Model c) {
+            c.rebuild();
+            if (ctx.settings().require_connected && unanchored_species(c) > floating) return;
+            const double fc = fitness(c, data, integ, opt, scratch, threshold);
+            if (fc < threshold && fc < best_f) {
+                best_f = fc;
+                best_model = std::move(c);
+            }
+        };
+        for (size_t j = 0; j < m.reactions.size(); ++j) {
+            Model c = m;
+            c.remove_reaction(static_cast<int>(j));
+            consider(std::move(c));
+            for (size_t k = 0; k < m.reactions[j].multipliers.size(); ++k) {
+                Model d = m;
+                d.remove_multiplier(static_cast<int>(j), static_cast<int>(k));
+                consider(std::move(d));
+            }
+        }
+        if (!(best_f < threshold)) return removals;
+        m = std::move(best_model);
+        f = best_f;
+        ++removals;
+    }
+}
+
 RunResult run_single(const MutationContext& ctx, const FitnessData& data, const RunSettings& st, Rng& rng,
                      Integrator& integ, const std::vector<Model>& seeds,
                      const std::function<void(const GenerationInfo&)>& on_generation) {
@@ -142,6 +179,7 @@ RunResult run_single(const MutationContext& ctx, const FitnessData& data, const 
 
     std::vector<Niche> niches;
     int next_niche = 0;
+    double distance = st.distance_threshold;
     for (long gen = 0;; ++gen) {
         size_t best = 0;
         for (size_t i = 1; i < n; ++i)
@@ -150,7 +188,7 @@ RunResult run_single(const MutationContext& ctx, const FitnessData& data, const 
         // Speciate (or, without speciation, one niche that never stagnates).
         size_t removed = 0;
         if (st.speciation) {
-            assign_niches(niches, sigs, st.distance_threshold, next_niche);
+            assign_niches(niches, sigs, distance, next_niche);
             removed = update_stagnation(niches, f, st.stagnation_generations, best);
         } else {
             niches.assign(1, Niche{});
@@ -159,7 +197,14 @@ RunResult run_single(const MutationContext& ctx, const FitnessData& data, const 
         }
         size_t live = 0;
         for (const auto& nc : niches) live += nc.removed ? 0 : 1;
-        if (on_generation) on_generation(GenerationInfo{gen, f[best], live, removed});
+        if (on_generation) on_generation(GenerationInfo{gen, f[best], live, removed, distance});
+        // Adaptive threshold (not in the spec): steer the niche count toward the target for the next generation.
+        if (st.speciation && st.target_niches > 0) {
+            const size_t target = static_cast<size_t>(st.target_niches);
+            if (niches.size() > target) distance += st.threshold_step;
+            else if (niches.size() < target) distance -= st.threshold_step;
+            distance = std::min(std::max(distance, st.threshold_step), 2.0);
+        }
 
         if (f[best] < st.threshold || gen >= st.max_generations) {
             // Converged: of the models below the threshold, the member is the one selection prefers (lowest
@@ -173,6 +218,10 @@ RunResult run_single(const MutationContext& ctx, const FitnessData& data, const 
             res.fitness = f[member];
             res.generations = gen;
             res.converged = f[best] < st.threshold;
+            if (res.converged && st.reduce) {
+                res.reactions_before_reduce = res.best.reactions.size();
+                reduce_model(res.best, res.fitness, ctx, data, integ, st.fitness, st.threshold);
+            }
             return res;
         }
 

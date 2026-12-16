@@ -26,6 +26,11 @@ struct RunSettings {
     bool speciation = true;            // off: one niche, plain truncation selection (M5)
     double distance_threshold = 1.0;   // speciation.distance_threshold (0 to 2)
     int stagnation_generations = 50;   // speciation.stagnation_generations
+    // speciation.target_niches: above 0, the distance threshold adapts each generation (starting from
+    // distance_threshold) by +-threshold_step, within [threshold_step, 2], toward this many niches. 0: fixed.
+    int target_niches = 10;
+    double threshold_step = 0.05;      // speciation.threshold_step
+    bool reduce = false;               // run.reduce: prune the converged member (reduce_model) before returning it
     FitnessOptions fitness;            // integrator settings, init.observed_from_data
 };
 RunSettings run_settings(const Config& c);
@@ -35,13 +40,22 @@ struct RunResult {
     double fitness = 0;      // unpenalized F of the best model
     long generations = 0;    // reproduction rounds done
     bool converged = false;  // best F < threshold
+    size_t reactions_before_reduce = 0;  // reactions of the member before run.reduce pruned it (0: not reduced)
 };
+
+// Model reduction (not in the spec; ModelEvolver prunes the same way): repeatedly removes the one reaction or
+// regulator whose removal gives the lowest F, as long as F stays below `threshold` and no subnetwork is cut off
+// from the observed species (when ctx.settings().require_connected); parameters are not refitted. Stops when no
+// removal qualifies. Returns the number of removals; `f` is updated to the reduced model's F.
+int reduce_model(Model& m, double& f, const MutationContext& ctx, const FitnessData& data, Integrator& integ,
+                 const FitnessOptions& opt, double threshold);
 
 struct GenerationInfo {
     long generation;
     double best;         // best unpenalized F
     size_t niches;       // niches after speciation (removed stagnant niches not counted)
     size_t removed;      // niches removed for stagnation this generation
+    double distance_threshold;  // threshold used for this generation's speciation
 };
 
 // A niche of a speciated population.

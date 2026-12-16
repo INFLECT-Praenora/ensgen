@@ -27,6 +27,7 @@ const std::vector<Expected> kSpecKeys = {
     {"ensemble.max_failed_runs", T::Int, 100, nullptr},
     {"run.max_generations", T::Int, 10000, nullptr},
     {"run.resume_max_generations", T::Int, 10000, nullptr},  // = run.max_generations
+    {"run.reduce", T::Bool, 0, nullptr},  // not in the spec (README)
     {"population.size", T::Int, 50, nullptr},  // spec 100, lowered for R2 (README)
     {"init.mode", T::String, 0, "random"},
     {"init.reactions", T::Int, 6, nullptr},
@@ -40,11 +41,14 @@ const std::vector<Expected> kSpecKeys = {
     {"selection.elites_per_niche", T::Int, 1, nullptr},
     {"speciation.distance_threshold", T::Double, 1.0, nullptr},  // spec 0.3, raised in M6 (README)
     {"speciation.stagnation_generations", T::Int, 50, nullptr},
+    {"speciation.target_niches", T::Int, 10, nullptr},
+    {"speciation.threshold_step", T::Double, 0.05, nullptr},
     {"mutate.structural.prob", T::Double, 0.3, nullptr},  // spec 0.1 (README)
     {"mutate.param.per_param_prob", T::Double, 0.1, nullptr},  // spec 0.3 (README)
     {"mutate.param.scale", T::Double, 0.2, nullptr},
     {"mutate.curated_fraction", T::Double, 0.5, nullptr},
     {"mutate.new_hidden_species.prob", T::Double, 0.2, nullptr},
+    {"mutate.require_connected", T::Bool, 1, nullptr},  // not in the spec (README)
     {"mutate.add_reaction.weight", T::Double, 1, nullptr},
     {"mutate.remove_reaction.weight", T::Double, 2, nullptr},  // spec 1 (README)
     {"mutate.change_ratelaw.weight", T::Double, 1, nullptr},
