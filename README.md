@@ -25,7 +25,7 @@ changes as we learn what works.
 | M7 | Ensemble manager and threading | done except the 10x scaling on 16 cores, which needs a 16-core machine (the i7-9700 has 8); ThreadSanitizer and AddressSanitizer pass in CI since 2026-12-17 |
 | M8 | Streaming data and the two-threshold lifecycle | done; ThreadSanitizer passes on the streaming tests in CI (2026-12-17) |
 | M9 | Test harness, reference problems, forecast evaluation | in progress: harness done and R1-R5 run, each reproduced exactly with `--repeat 2`; R1 calibration met; R3 not met (0.64, members stop at their first barely fitting model; see below) |
-| M10 | Integration release and WebAssembly build | in progress: version 1.0.0, install with CMake package, API reference, example host, release workflow; the CI and the tagged release are still to come (see below) |
+| M10 | Integration release and WebAssembly build | in progress: version 1.0.0, install with CMake package, API reference, example host, release workflow; CI passes on all jobs including Emscripten; the tagged release is still to come (see below) |
 
 Every API function is implemented.
 
@@ -600,9 +600,12 @@ in CTest, and R3 fails there.
   while running; push from another thread) are now skipped there, as the per-thread error tests already were. Before
   this, the stop test waited on an ensemble that can't converge and the Emscripten job hung under Node.js. Honoring
   the timeout without threads would mean pausing a run inside its generation loop and resuming it on the next
-  `ens_wait`; not done.
+  `ens_wait`; not done. The harness is now linked with `-sNODERAWFS=1` like the unit tests, so `harness_smoke`
+  can read its scenario under Node.js.
+- **CI:** passes on all seven jobs (Linux GCC and Clang, ThreadSanitizer, AddressSanitizer, Windows MSVC, macOS
+  Clang, Emscripten under Node.js); the four native build jobs also test the installed library (`m10`, 2026-12-17).
 
-Still to do: CI green on all jobs including Emscripten (unit tests under Node.js); the tagged release.
+Still to do: the tagged release.
 
 ## Performance baseline (M1)
 
