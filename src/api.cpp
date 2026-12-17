@@ -41,6 +41,7 @@ struct ens_handle {
     std::vector<const char*> request_species;  // pointers into data.species(), for ens_get_data_request
     // Created by the first push. Shared so that ens_wait and ens_stop can wait without holding `mutex`.
     std::shared_ptr<ensgen::Ensemble> ensemble;
+    bool started = false;  // workers started (with debug.push_at_generation, once every listed push is in)
 
     std::mutex error_mutex;
     std::unordered_map<std::thread::id, std::string> errors;  // last error per calling thread
@@ -350,7 +351,6 @@ int ens_push_data(ens_handle* h, const ens_timeseries* ts) {
             in.observed = data.species();
             in.seeds = h->seeds;
             in.data = data.current();
-            in.data_version = data.version();
             std::shared_ptr<ensgen::Ensemble> e;
             try {
                 e = std::make_shared<ensgen::Ensemble>(std::move(in));
@@ -360,12 +360,19 @@ int ens_push_data(ens_handle* h, const ens_timeseries* ts) {
             h->data = std::move(data);
             h->ensemble = e;
             h->state = ENS_RUNNING;
-            e->start();
-            return ENS_OK;
+        } else {
+            // A later push: a new data version; running runs switch to it and converged members are re-scored.
+            ensgen::Status st = h->data.push(p);
+            if (!st.ok()) return fail(h, st.code, std::string(fn) + ": " + st.message);
+            h->ensemble->push(h->data.current());
+            h->state = ENS_RUNNING;
         }
-        // M8: later pushes re-score the ensemble. Until then they are stored but the runs keep the first version.
-        ensgen::Status st = h->data.push(p);
-        if (!st.ok()) return fail(h, st.code, std::string(fn) + ": " + st.message);
+        // With debug.push_at_generation (n counts) the runs start once all n + 1 pushes are in, so when each push
+        // takes effect doesn't depend on when the host made it (spec section 11).
+        if (!h->started && h->ensemble->versions() >= h->ensemble->debug_pushes().size() + 1) {
+            h->started = true;
+            h->ensemble->start();
+        }
         return ENS_OK;
     });
 }
@@ -500,9 +507,9 @@ int ens_export_member_antimony(ens_handle* h, int i, char** text) {
         info.seed = std::to_string(std::get<int64_t>(v));
         info.slot = std::to_string(m.slot);
         info.attempt = std::to_string(m.attempt);
-        info.data_version = std::to_string(h->ensemble->status().data_version);
+        info.data_version = std::to_string(m.data->data->version);
         info.fitness = fmt17(m.fitness);
-        info.start_time = fmt17(h->ensemble->fitness_data().t0);
+        info.start_time = fmt17(m.data->t0);
         *text = copy_string(ensgen::export_antimony(m.model, info));
         return ENS_OK;
     });
@@ -527,7 +534,7 @@ int ens_simulate_member(ens_handle* h, int i, int n_times, const double* times, 
             idx.push_back(j);
         }
         // Starts where fitness starts, at the first data time, from the member's initial values.
-        const double t0 = h->ensemble->fitness_data().t0;
+        const double t0 = m.data->t0;
         std::vector<double> ts(times, times + n_times);
         for (size_t k = 0; k < ts.size(); ++k)
             if (!(ts[k] >= t0) || (k > 0 && !(ts[k] > ts[k - 1])))

@@ -299,7 +299,7 @@ TEST_CASE("C API: observed species, data request, push") {
     REQUIRE(ens_get_status(h, &st) == ENS_OK);
     CHECK(st.data_version == 1);
     CHECK(st.state != ENS_CONFIGURING);
-    REQUIRE(ens_push_data(h, &ts) == ENS_OK);  // stored; re-scoring the ensemble is M8
+    REQUIRE(ens_push_data(h, &ts) == ENS_OK);  // a new data version for the running ensemble
     REQUIRE(ens_get_status(h, &st) == ENS_OK);
     CHECK(st.data_version == 2);
     CHECK(ens_push_data(h, &bad) == ENS_ERR_ARG);

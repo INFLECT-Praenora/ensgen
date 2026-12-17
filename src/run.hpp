@@ -39,6 +39,10 @@ struct RunSettings {
     FitnessOptions fitness;            // integrator settings, init.observed_from_data
     // Set by another thread to stop the run at its next generation boundary (ens_stop). Not owned.
     const std::atomic<bool>* stop = nullptr;
+    // Streaming data (spec section 8): called at each generation boundary with the generations done so far; returns
+    // the data the run should fit from then on. A different pointer than the run's current data makes the run
+    // re-evaluate its whole population against it before continuing. Empty: the data never changes.
+    std::function<const FitnessData*(long generation)> data_at;
 };
 RunSettings run_settings(const Config& c);
 
@@ -55,6 +59,8 @@ struct RunResult {
     long failed_work = 0;    // simulations that failed on integrator.max_steps or integrator.max_rhs_evals
     bool work_limit = false; // abandoned at run.max_rhs_evals
     bool stopped = false;    // stopped through RunSettings::stop
+    const FitnessData* data = nullptr;  // the data the result was scored on (changes through RunSettings::data_at)
+    int data_switches = 0;              // times the run switched to new data
 };
 
 // One fitness evaluation, the unit of work the thread pool runs (spec section 11). Pure: it uses no random numbers

@@ -20,11 +20,11 @@ changes as we learn what works.
 | M5 | Mutation operators and a single run | done |
 | M6 | Speciation, full run (the spec's optional Levenberg–Marquardt dropped 2026-12-03) | done except R2 throughput, not confirmed on the reference machine: 17.9-19.5 s per usable model with `mutate.param.scale` 0.1 (target 20 s; see below) |
 | M7 | Ensemble manager and threading | done except two checks this machine can't run: the 10x scaling on 16 cores and the ThreadSanitizer/AddressSanitizer jobs (added to CI, see below) |
-| M8 | Streaming data and the two-threshold lifecycle | not started |
+| M8 | Streaming data and the two-threshold lifecycle | done; ThreadSanitizer on the streaming tests runs in CI only |
 | M9 | Test harness, reference problems, forecast evaluation | not started |
 | M10 | Integration release and WebAssembly build | not started |
 
-Every API function is implemented. Pushes after the first are stored but don't yet re-score the ensemble (M8).
+Every API function is implemented.
 
 ## Process library
 
@@ -447,8 +447,33 @@ Otherwise the handle goes to RUNNING and the pool starts.
   slot order.
 - **WebAssembly without pthreads:** one worker, run on the caller's thread inside `ens_wait`.
 
-Not yet (M8): later pushes are stored (the data version goes up) but runs keep fitting the first version, and
-RESUMING slots, `run.resume_max_generations` and `debug.push_at_generation` are unused.
+### Streaming data (M8)
+
+Every push after the first adds a data version (spec section 8):
+
+- **Running runs** switch to the newest version at their next generation boundary and re-evaluate their whole
+  population against it before going on.
+- **Converged members** are re-scored on it. Below `fitness.threshold` the member is kept (its exported initial
+  values move to the new data's first values). Between `fitness.threshold` and `fitness.kill_threshold` the slot is
+  RESUMING: a run whose population is the member plus mutants of it, limited to `run.resume_max_generations`; if it
+  hits that limit it is replaced by a fresh run, which doesn't count toward `ensemble.max_failed_runs`. At or above
+  `fitness.kill_threshold` the member is discarded and a fresh run starts.
+- **COMPLETE** only when every slot holds a member scored on the newest version and below the threshold there. A
+  push after COMPLETE returns the handle to RUNNING; the workers stay alive until `ens_stop` or `ens_destroy`.
+- **Run numbering:** every run in a slot, fresh or resumed, takes the next attempt number, so its random stream is
+  (`rng.seed`, slot, attempt) and an exported member names the run that produced it and the data version it was
+  last scored on.
+- **Deterministic pushes** (`debug.push_at_generation`, test only): with n counts listed, the runs start only once
+  n + 1 pushes are in, so when the host pushes doesn't matter. Each slot keeps its own clock (generations run in
+  that slot); push k + 1 takes effect for it when its clock reaches the k-th count, and a member that converged
+  earlier is re-scored as if its clock had reached that count. The ensemble is then identical for any thread
+  count (tested with three versions, 1 and 4 threads). Pushes beyond the list take effect at once.
+
+Tests (`tests/test_streaming.cpp`) use R1 with `fitness.threshold` 0.05 and new data in which A converts ten
+times faster, so that every member leaves its band: kept, resumed and recovered, replaced, a resume that hits its
+limit, a switch inside a running run, deterministic pushes, and pushes from a second host thread during the runs.
+At the default threshold of 1, one member fitted both the old and the new data (F 0.67), since F < 1 allows an
+average error of about 10% of each species' maximum.
 
 **Scaling (2026-12-16).** `ensemble_bench <model> <library> <size> <threads>...` times one ensemble at several
 thread counts and checks the members are identical. On this development machine (8 hardware threads) R1 with 64

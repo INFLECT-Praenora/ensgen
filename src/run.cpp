@@ -186,6 +186,7 @@ RunResult run_single(const MutationContext& ctx, const FitnessData& data, const 
 
     RunResult res;
     SimStats stats;
+    const FitnessData* fd = &data;
     std::vector<double> f(n), score(n);
     std::vector<std::vector<std::string>> sigs(n);
     // Evaluates the models at `idx` as one batch; results are written back by index.
@@ -193,7 +194,7 @@ RunResult run_single(const MutationContext& ctx, const FitnessData& data, const 
         std::vector<EvalTask> tasks(idx.size());
         for (size_t k = 0; k < idx.size(); ++k) {
             tasks[k].model = &pop[idx[k]];
-            tasks[k].data = &data;
+            tasks[k].data = fd;
             tasks[k].options = &st.fitness;
             tasks[k].bound = bound;
         }
@@ -201,21 +202,27 @@ RunResult run_single(const MutationContext& ctx, const FitnessData& data, const 
         for (size_t k = 0; k < idx.size(); ++k) {
             const size_t i = idx[k];
             f[i] = tasks[k].f;
-            score[i] = penalized_fitness(f[i], pop[i], data, st.complexity_weight);
+            score[i] = penalized_fitness(f[i], pop[i], *fd, st.complexity_weight);
             sigs[i] = signature(pop[i]);
             stats.add(tasks[k].stats);
         }
     };
-    {
-        std::vector<size_t> all(n);
-        std::iota(all.begin(), all.end(), size_t{0});
-        evaluate(all, std::numeric_limits<double>::infinity());
-    }
+    std::vector<size_t> all(n);
+    std::iota(all.begin(), all.end(), size_t{0});
+    evaluate(all, std::numeric_limits<double>::infinity());
 
     std::vector<Niche> niches;
     int next_niche = 0;
     double distance = st.distance_threshold;
     for (long gen = 0;; ++gen) {
+        if (st.data_at) {  // new data: re-evaluate the whole population before going on (spec section 8)
+            const FitnessData* nd = st.data_at(gen);
+            if (nd && nd != fd) {
+                fd = nd;
+                evaluate(all, std::numeric_limits<double>::infinity());
+                ++res.data_switches;
+            }
+        }
         size_t best = 0;
         for (size_t i = 1; i < n; ++i)
             if (f[i] < f[best]) best = i;
@@ -266,9 +273,10 @@ RunResult run_single(const MutationContext& ctx, const FitnessData& data, const 
             res.failed_work = stats.failed_work;
             if (res.converged && st.reduce && !stopped) {
                 res.reactions_before_reduce = res.best.reactions.size();
-                reduce_model(res.best, res.fitness, ctx, data, integ, st.fitness, st.threshold);
+                reduce_model(res.best, res.fitness, ctx, *fd, integ, st.fitness, st.threshold);
             }
-            apply_data_initials(res.best, data, st.fitness);
+            apply_data_initials(res.best, *fd, st.fitness);
+            res.data = fd;
             return res;
         }
 
