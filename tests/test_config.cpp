@@ -27,6 +27,7 @@ const std::vector<Expected> kSpecKeys = {
     {"ensemble.max_failed_runs", T::Int, 100, nullptr},
     {"run.max_generations", T::Int, 10000, nullptr},
     {"run.resume_max_generations", T::Int, 10000, nullptr},  // = run.max_generations
+    {"run.max_rhs_evals", T::Int, 0, nullptr},  // not in the spec (README)
     {"run.reduce", T::Bool, 0, nullptr},  // not in the spec (README)
     {"population.size", T::Int, 50, nullptr},  // spec 100, lowered for R2 (README)
     {"init.mode", T::String, 0, "random"},
@@ -45,7 +46,7 @@ const std::vector<Expected> kSpecKeys = {
     {"speciation.threshold_step", T::Double, 0.05, nullptr},
     {"mutate.structural.prob", T::Double, 0.3, nullptr},  // spec 0.1 (README)
     {"mutate.param.per_param_prob", T::Double, 0.1, nullptr},  // spec 0.3 (README)
-    {"mutate.param.scale", T::Double, 0.2, nullptr},
+    {"mutate.param.scale", T::Double, 0.1, nullptr},  // spec 0.2, lowered for R2 (README)
     {"mutate.curated_fraction", T::Double, 0.5, nullptr},
     {"mutate.new_hidden_species.prob", T::Double, 0.2, nullptr},
     {"mutate.require_connected", T::Bool, 1, nullptr},  // not in the spec (README)
@@ -65,6 +66,7 @@ const std::vector<Expected> kSpecKeys = {
     {"integrator.rtol", T::Double, 1e-4, nullptr},
     {"integrator.atol", T::Double, 1e-7, nullptr},
     {"integrator.max_steps", T::Int, 5000, nullptr},
+    {"integrator.max_rhs_evals", T::Int, 50000, nullptr},  // not in the spec (README)
     {"rng.seed", T::Int, 1, nullptr},
     {"threads", T::Int, 0, nullptr},
     {"log.level", T::String, 0, "warn"},

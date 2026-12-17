@@ -156,6 +156,11 @@ int simulate_data(const Model& m, const FitnessData& fd, Integrator& integ, cons
         for (size_t i = 0; i < n; ++i)
             if (!std::isnan(fd.first[i])) s.y0[static_cast<size_t>(s.index[i])] = fd.first[i];
     SimResult r = integ.simulate(m, s.y0, fd.t0, fd.times, s.out, opt.sim, on_output);
+    ++s.simulations;
+    s.steps += r.steps;
+    s.rhs_evals += r.rhs_evals;
+    if (r.ok()) s.max_ok_rhs = std::max(s.max_ok_rhs, r.rhs_evals);
+    if (r.status == SimStatus::StepLimit) ++s.failed_work;
     return r.ok() ? 0 : r.status == SimStatus::Stopped ? 1 : 2;
 }
 
@@ -182,6 +187,15 @@ double fitness(const Model& m, const FitnessData& fd, Integrator& integ, const F
     if (r == 2) return inf;
     double f = sum / np;
     return std::isfinite(f) ? f : inf;
+}
+
+void apply_data_initials(Model& m, const FitnessData& fd, const FitnessOptions& opt) {
+    if (!opt.observed_from_data || !fd.data) return;
+    const DataSet& d = *fd.data;
+    for (size_t i = 0; i < d.n_species() && i < fd.first.size(); ++i) {
+        const int j = m.find_species(d.species[i]);
+        if (j >= 0 && !std::isnan(fd.first[i])) m.species[static_cast<size_t>(j)].initial = fd.first[i];
+    }
 }
 
 double penalized_fitness(double f, const Model& m, const FitnessData& fd, double complexity_weight) {

@@ -18,11 +18,15 @@ struct SimOptions {
     double rtol = 1e-4;    // integrator.rtol
     double atol = 1e-7;    // integrator.atol
     long max_steps = 5000; // integrator.max_steps: step budget for the whole simulation
+    // integrator.max_rhs_evals (not in the spec): right-hand-side evaluations allowed for the whole simulation,
+    // difference-quotient Jacobians included; more is a StepLimit failure. 0: no limit. Steps alone don't bound the
+    // work: a single CVode call on a stiff model was seen running for hours without completing a step.
+    long max_rhs_evals = 50000;
 };
 
 enum class SimStatus {
     Ok,
-    StepLimit,    // more than max_steps steps
+    StepLimit,    // more than max_steps steps or max_rhs_evals right-hand-side evaluations
     NonFinite,    // NaN or Inf in the state or the right-hand side
     Negative,     // a concentration below -10 x atol
     SolverError,  // any other CVODE failure (error test or convergence failures, step size underflow)
@@ -36,6 +40,7 @@ struct SimResult {
     SimStatus status = SimStatus::Ok;
     double t_fail = 0;  // time reached when the simulation failed
     long steps = 0;     // CVODE steps taken
+    long rhs_evals = 0; // right-hand-side evaluations, those for the difference-quotient Jacobian included
     bool ok() const { return status == SimStatus::Ok; }
 };
 

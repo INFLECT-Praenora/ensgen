@@ -17,6 +17,7 @@ RunSettings run_settings(const Config& c) {
     RunSettings s;
     s.population = static_cast<int>(i64("population.size"));
     s.max_generations = static_cast<long>(i64("run.max_generations"));
+    s.max_rhs_evals = static_cast<long long>(i64("run.max_rhs_evals"));
     s.threshold = dbl("fitness.threshold");
     s.survival_fraction = dbl("selection.survival_fraction");
     s.elites = static_cast<int>(i64("selection.elites_per_niche"));
@@ -30,6 +31,7 @@ RunSettings run_settings(const Config& c) {
     s.fitness.sim.rtol = dbl("integrator.rtol");
     s.fitness.sim.atol = dbl("integrator.atol");
     s.fitness.sim.max_steps = static_cast<long>(i64("integrator.max_steps"));
+    s.fitness.sim.max_rhs_evals = static_cast<long>(i64("integrator.max_rhs_evals"));
     s.fitness.observed_from_data = std::get<bool>(get("init.observed_from_data", KeyType::Bool));
     return s;
 }
@@ -197,7 +199,9 @@ RunResult run_single(const MutationContext& ctx, const FitnessData& data, const 
         }
         size_t live = 0;
         for (const auto& nc : niches) live += nc.removed ? 0 : 1;
-        if (on_generation) on_generation(GenerationInfo{gen, f[best], live, removed, distance});
+        if (on_generation)
+            on_generation(GenerationInfo{gen, f[best], live, removed, distance, scratch.simulations, scratch.steps,
+                                         scratch.rhs_evals});
         // Adaptive threshold (not in the spec): steer the niche count toward the target for the next generation.
         if (st.speciation && st.target_niches > 0) {
             const size_t target = static_cast<size_t>(st.target_niches);
@@ -206,7 +210,8 @@ RunResult run_single(const MutationContext& ctx, const FitnessData& data, const 
             distance = std::min(std::max(distance, st.threshold_step), 2.0);
         }
 
-        if (f[best] < st.threshold || gen >= st.max_generations) {
+        const bool over_budget = st.max_rhs_evals > 0 && scratch.rhs_evals > st.max_rhs_evals;
+        if (f[best] < st.threshold || gen >= st.max_generations || over_budget) {
             // Converged: of the models below the threshold, the member is the one selection prefers (lowest
             // penalized score), so with a size penalty the simplest model that fits wins. Without a penalty
             // that is the model with the lowest F.
@@ -218,10 +223,17 @@ RunResult run_single(const MutationContext& ctx, const FitnessData& data, const 
             res.fitness = f[member];
             res.generations = gen;
             res.converged = f[best] < st.threshold;
+            res.work_limit = !res.converged && over_budget;
+            res.simulations = scratch.simulations;
+            res.sim_steps = scratch.steps;
+            res.rhs_evals = scratch.rhs_evals;
+            res.max_ok_rhs = scratch.max_ok_rhs;
+            res.failed_work = scratch.failed_work;
             if (res.converged && st.reduce) {
                 res.reactions_before_reduce = res.best.reactions.size();
                 reduce_model(res.best, res.fitness, ctx, data, integ, st.fitness, st.threshold);
             }
+            apply_data_initials(res.best, data, st.fitness);
             return res;
         }
 

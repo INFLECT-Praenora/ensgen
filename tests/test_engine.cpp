@@ -200,6 +200,20 @@ TEST_CASE("failures are reported, not thrown, and leave the worker usable") {
         CHECK(r.status == SimStatus::StepLimit);
         CHECK(r.steps <= 5);
     }
+    SUBCASE("right-hand-side evaluation limit (integrator.max_rhs_evals)") {
+        Model m = load(kChain);
+        SimOptions o = tight();
+        o.max_rhs_evals = 0;  // no limit: count only
+        SimResult full = integ.simulate(m, initial(m), 0, grid(100, 10), out, o);
+        REQUIRE(full.ok());
+        CHECK(full.rhs_evals >= full.steps);
+        o.max_rhs_evals = full.rhs_evals / 2;
+        SimResult r = integ.simulate(m, initial(m), 0, grid(100, 10), out, o);
+        CHECK(r.status == SimStatus::StepLimit);
+        CHECK(r.rhs_evals == o.max_rhs_evals + 1);  // stopped inside CVODE at the first evaluation over the limit
+        o.max_rhs_evals = full.rhs_evals;
+        CHECK(integ.simulate(m, initial(m), 0, grid(100, 10), out, o).ok());
+    }
     SUBCASE("negative concentration") {
         Model m = load(kNegative);
         SimResult r = integ.simulate(m, initial(m), 0, grid(3, 30), out, tight());

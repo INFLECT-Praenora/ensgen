@@ -15,7 +15,7 @@ namespace ensgen {
 struct MutationSettings {
     double structural_prob = 0.3;     // mutate.structural.prob
     double per_param_prob = 0.1;      // mutate.param.per_param_prob
-    double param_scale = 0.2;         // mutate.param.scale
+    double param_scale = 0.1;         // mutate.param.scale (spec 0.2; 0.1 since 2026-12-17, README)
     double curated_fraction = 0.5;    // mutate.curated_fraction
     double new_hidden_prob = 0.2;     // mutate.new_hidden_species.prob
     // Operator weights, in the order of enum Operator (structural operators only).
@@ -81,21 +81,30 @@ void mutate_parameters(Model& m, const MutationContext& ctx, Rng& rng);
 // involve, or -1.
 bool apply_operator(Model& m, Operator op, const MutationContext& ctx, Rng& rng, int must = -1);
 
-// Random initialization (init.mode = random): init_reactions processes from the library, with every observed
-// species in at least one reaction.
+// Random initialization (init.mode = random): every observed species in at least one reaction first (this may take
+// more than init_reactions reactions), then random processes from the library up to init_reactions in all. Throws
+// std::invalid_argument naming the species if an observed species can't be put in a reaction (more than
+// network.max_reactions needed, or no library process fits it).
 Model random_model(const MutationContext& ctx, Rng& rng);
 
 // Makes a seed model (read from an export) fit this context: joins its compartment set, marks the observed
-// species observed and the rest hidden, adds observed species it lacks, and checks limits. Throws
+// species observed and the rest hidden, adds observed species it lacks, removes subnetworks without an observed
+// species (prune_unanchored, with mutate.require_connected), and checks limits. Throws
 // std::invalid_argument with the reason if it can't.
 Model prepare_seed(const Model& seed, const MutationContext& ctx);
 
 // Checks every structural invariant; returns "" if the model is valid, else what is wrong.
 std::string validate_model(const Model& m, const MutationContext& ctx);
 
-// Species in connected subnetworks (reactions, including regulators, link their species) that contain no observed
-// species. Such species can't affect the fit.
+// Species in connected subnetworks that contain no observed species. A reaction links all the species it involves:
+// consumed, produced, rate-law-only species (catalysts, modifiers) and its regulators' species. Such species can't
+// affect any prediction.
 int unanchored_species(const Model& m);
+
+// Removes the reactions of every subnetwork without an observed species, then the hidden species and parameters
+// left unused (Model::remove_unused), so afterwards unanchored_species(m) is 0. Returns the number of reactions
+// removed.
+int prune_unanchored(Model& m);
 
 int hidden_count(const Model& m);
 

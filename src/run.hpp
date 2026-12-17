@@ -18,6 +18,10 @@ namespace ensgen {
 struct RunSettings {
     int population = 50;               // population.size
     long max_generations = 10000;      // run.max_generations
+    // run.max_rhs_evals (not in the spec): a run whose simulations have evaluated the right-hand side more often than
+    // this in all is abandoned like one at run.max_generations. A count of work, not a time, so runs stay
+    // deterministic. 0: no limit.
+    long long max_rhs_evals = 0;
     double threshold = 1.0;            // fitness.threshold
     double survival_fraction = 0.3;    // selection.survival_fraction
     int elites = 1;                    // selection.elites_per_niche
@@ -41,6 +45,12 @@ struct RunResult {
     long generations = 0;    // reproduction rounds done
     bool converged = false;  // best F < threshold
     size_t reactions_before_reduce = 0;  // reactions of the member before run.reduce pruned it (0: not reduced)
+    long simulations = 0;    // fitness simulations the run did (run.reduce's not counted)
+    long sim_steps = 0;      // CVODE steps they took in all
+    long long rhs_evals = 0; // and right-hand-side evaluations
+    long max_ok_rhs = 0;     // most right-hand-side evaluations one successful simulation took
+    long failed_work = 0;    // simulations that failed on integrator.max_steps or integrator.max_rhs_evals
+    bool work_limit = false; // abandoned at run.max_rhs_evals
 };
 
 // Model reduction (not in the spec; ModelEvolver prunes the same way): repeatedly removes the one reaction or
@@ -56,6 +66,9 @@ struct GenerationInfo {
     size_t niches;       // niches after speciation (removed stagnant niches not counted)
     size_t removed;      // niches removed for stagnation this generation
     double distance_threshold;  // threshold used for this generation's speciation
+    long simulations;    // fitness simulations so far in this run
+    long sim_steps;      // CVODE steps they took in all
+    long long rhs_evals; // and right-hand-side evaluations
 };
 
 // A niche of a speciated population.

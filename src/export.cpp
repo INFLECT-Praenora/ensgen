@@ -84,6 +84,7 @@ std::string export_antimony(const Model& m, const ExportInfo& info) {
     field("attempt", info.attempt);
     field("data version", info.data_version);
     field("fitness", info.fitness);
+    field("simulate from t =", info.start_time);
     if (!fields.empty()) {
         o << "//";
         for (size_t i = 0; i < fields.size(); ++i) o << (i ? "; " : " ") << fields[i];

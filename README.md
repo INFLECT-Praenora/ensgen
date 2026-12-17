@@ -18,7 +18,7 @@ changes as we learn what works.
 | M3 | ODE engine (CVODE), Antimony export | done |
 | M4 | Data store and fitness | done |
 | M5 | Mutation operators and a single run | done |
-| M6 | Speciation, full run (the spec's optional Levenberg–Marquardt dropped 2026-12-03) | implemented; R2 converges with a pure GA, at 26.5 s per usable model against a 20 s target (see below) |
+| M6 | Speciation, full run (the spec's optional Levenberg–Marquardt dropped 2026-12-03) | done except R2 throughput, not confirmed on the reference machine: 17.9-19.5 s per usable model with `mutate.param.scale` 0.1 (target 20 s; see below) |
 | M7 | Ensemble manager and threading | not started |
 | M8 | Streaming data and the two-threshold lifecycle | not started |
 | M9 | Test harness, reference problems, forecast evaluation | not started |
@@ -63,7 +63,17 @@ solver, CVODE's own difference-quotient Jacobian). Each worker keeps one CVODE i
 fails (fitness +inf) on a CVODE error, more than `integrator.max_steps` steps, NaN or Inf, or a concentration
 below -10 x `integrator.atol`, checked at every step and output time.
 
-Each model exports as Antimony that loads in Tellurium (spec section 12). Rate laws are written in amount per time:
+**Not in the spec: `integrator.max_rhs_evals`** (default 50000, 10 x `integrator.max_steps`). A simulation also fails
+once it has evaluated the right-hand side this often, difference-quotient Jacobians included; the check is in the
+right-hand-side callback, so it stops CVODE in the middle of a step. A step limit alone doesn't bound the work: on a
+stiff model one CVode call was seen running for hours (see "Runaway runs" below). Successful simulations in the R2
+runs used at most about 18000 evaluations, typically 150-350.
+
+Each model exports as Antimony that loads in Tellurium (spec section 12). A run's member carries the initial values
+fitness simulated it with: with `init.observed_from_data`, each observed species' initial value is its value at the
+first data time (fixed 2026-12-16; before, the export kept the model's own initial value, which fitness never used,
+so re-simulating an export, e.g. in sim-core, didn't reproduce the fitted curves). Simulation starts at the first data
+time; `ExportInfo::start_time` writes it into the header (`simulate from t = ...`) for data that don't start at 0. Rate laws are written in amount per time:
 the volume factor appears where the compartment volume isn't 1 or the reaction crosses compartments, and
 multipliers are written inline. `// @...` comments carry what Antimony can't (origin, provenance, multipliers,
 bounds, observed or hidden), so an export reads back into the same model; export, read and export again gives the
@@ -103,6 +113,10 @@ The first push will start the run (CONFIGURING to RUNNING) once the ensemble man
 
 Mutation follows spec section 7. Choices the spec leaves open:
 
+- Random initialization puts every observed species in a reaction first, which may take more than `init.reactions`
+  reactions; `init.reactions` is then only the number to fill up to. If an observed species can't be put in a
+  reaction (covering them all would take more than `network.max_reactions`, or no library process fits it), random
+  initialization is an error naming the species, rather than a model where it stays constant.
 - Species ids are `<entity>_<compartment>`. An observed species must end in `_<compartment>` for one of the
   compartments (any name is allowed when there is only one).
 - An anonymous reaction binds species of one compartment; each role takes an existing species of that compartment
@@ -115,13 +129,17 @@ Mutation follows spec section 7. Choices the spec leaves open:
 - Evolvable initial values (hidden species, and observed ones when `init.observed_from_data` is false) range
   over a span the caller gives the mutation context; ensemble runs will derive it from the data scale (M7).
 - An operator that would duplicate a reaction's signature counts as having nothing to act on and is redrawn.
-- **Not in the spec: no free-floating subnetworks** (`mutate.require_connected`, default on). Reactions (with their
-  regulators) link species into connected subnetworks; a structural change is redrawn if it leaves more species
-  in subnetworks without an observed species than before (e.g. an anonymous H1 -> H2, a curated process none of
-  whose species are in the model yet, or removing the only reaction that tied a hidden chain to the rest). Such
-  species can't affect the fit and only add size. Comparing with the model before lets a seed model that already
-  has such parts be edited. Template roles stay free otherwise: any of them may be a new hidden species as long
-  as one joins the rest.
+- **Not in the spec: no free-floating subnetworks** (`mutate.require_connected`, default on; agreed with Lucian Smith,
+  2026-12). Reactions link species into connected subnetworks: every species a reaction involves counts, consumed,
+  produced, species that appear only in its rate law (catalysts, modifiers) and its regulators' species. Every
+  subnetwork must contain an observed species: a part with none can't affect any prediction. A structural change
+  (adding, removing, rebinding a reaction, ...) that leaves such a part is redrawn, e.g. an anonymous H1 -> H2 with
+  both species new, or removing MEK -> H1 while H1 -> H2 remains. The rule is per network, not per reaction:
+  H1 -> H2 is fine once H1 is linked elsewhere (MEK -> H1), so steps among unmeasured species only (an enzyme made
+  inactive and activated, catalysing an observed A -> B) stay possible. A template with n placeholders can bind up
+  to n - 1 new hidden species, never all n. A seed model's parts without an observed species are pruned when it is
+  loaded (`prune_unanchored` in `prepare_seed`), so every model in a run is connected. Connectivity is to observed
+  species, not to named entities a curated process brings in: an unobserved entity can't affect a prediction either.
 - **Not in the spec: rebind** (`mutate.rebind.weight`, default 1). Moves one species of an anonymous reaction to
   another species of the same compartment (or to a new hidden species), keeping the template and the parameter
   values. It turns a wrong link such as S1 -> S4 into S1 -> S2 in one step, where the spec's operators need a
@@ -249,6 +267,7 @@ them are now the library defaults; `evolve_trial` only adds σ = 1 and `fitness.
 | `population.size` | 100 | 50 |
 | `integrator.rtol`, `atol` | 1e-6, 1e-9 | 1e-4, 1e-7 |
 | `run.max_generations` | 2000 | 10000 |
+| `mutate.param.scale` | 0.2 | 0.1 (2026-12-17, below) |
 
 Result, 6 processes at once (6 of 8 cores, as in the target), 4 runs each, σ = 1, threshold 0.01. Run times are
 measured with all 6 processes busy; "per usable model on 6 cores" is the summed run time / usable models / 6, what
@@ -369,7 +388,30 @@ two seed sets of 24 gave 32.5 / 25.2 s fixed and 23.7 / 29.6 s with target 10.
 **R2 is further from 20 s than the 22-26 s above:** those were single sets of 24 runs; over 48 runs on new seeds the
 old default gives 28.8 s, so a set of 24 can be off by several seconds either way.
 
-Open: R2 throughput (about 27 s against 20 s); whether usable models should resemble the true structure (R2-R5).
+**Parameter step `mutate.param.scale` 0.1 (2026-12-15 to 12-17).** Traces of R2 showed the best F falling slowly
+and steadily over thousands of generations, so parameter tuning, not structure, limited speed. Same setup as above
+(6 processes, 24 runs per seed set, sigma 1, threshold 0.01), i7-9700:
+
+| `mutate.param.scale` | R2, seeds 1000...6000 | R2, seeds 1500...6500 |
+| --- | --- | --- |
+| 0.2 (old default) | 23.3 s, 22/24 | 28.9 s, 21/24 |
+| 0.1 | 19.5 s, 24/24 | 17.9 s, 24/24 |
+| 0.05 | 17.7 s, 24/24 | 22.5 s, 23/24 |
+
+Only 0.1 was under 20 s on both seed sets, so it is now the default. A check on another machine (2026-12-17, 24 runs
+each, run times inflated by builds running alongside, so only convergence is comparable) showed no regression at 0.1:
+R1 23/24, R3 24/24, R4 curated only 24/24, R4 curated + templates 24/24, R5 24/24 (0.2: R1 24/24, R3 24/24, R4 curated
+only 23/24). R2's time at 0.1 hasn't been re-measured on the reference machine with the final code.
+
+**Runaway runs (2026-12-16).** One R2 run (`--param-scale 0.025 --seed 5000`) used a core for 17.8 hours without
+finishing. Stack samples showed a single CVode call that never returned: on a stiff model CVODE kept retrying the
+step with Jacobian updates, so `integrator.max_steps` (counted per completed step) never fired. With
+`integrator.max_rhs_evals` (above) the same run converges in 66 s. `run.max_rhs_evals` (default 0, off) also caps a
+whole run's work and abandons it like `run.max_generations`, deterministically. `evolve_trial --trace N` prints the
+mean steps and right-hand-side evaluations per simulation.
+
+Open: R2 throughput on the reference machine with the final defaults; whether usable models should resemble the true
+structure (R2-R5).
 Settled with the PI: the R1 criterion and what R2 is (2026-12-01), no LM (2026-12-03).
 
 ## Performance baseline (M1)

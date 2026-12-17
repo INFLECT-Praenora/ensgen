@@ -196,6 +196,75 @@ TEST_CASE("connectivity: unanchored species counts species cut off from every ob
     CHECK(unanchored_species(m) == 0);
 }
 
+TEST_CASE("connectivity: a species only in a rate law (a modifier) links its subnetwork") {
+    // Lucian Smith: the connectivity check must count modifier species, not just reactants and products.
+    MutationContext ctx = context();
+    Rng rng(5);
+    Model m = with_reactions(ctx, rng, 3);
+    REQUIRE(unanchored_species(m) == 0);
+    const ProcessEntry* kill = nullptr;  // X => with Y in the rate law only
+    for (const ProcessEntry* x : ctx.anonymous)
+        if (x->consumed.size() == 1 && x->produced.empty() && x->species.size() == 2) kill = x;
+    REQUIRE(kill);
+    const int x_slot = kill->consumed[0].slot, y_slot = 1 - x_slot;
+    Species h = m.species.back();
+    h.kind = SpeciesKind::Hidden;
+    h.id = "Q1_cell", h.entity = "Q1", h.compartment = 0;
+    const int q1 = m.add_species(h);
+    h.id = "Q2_cell", h.entity = "Q2";
+    const int q2 = m.add_species(h);
+    std::vector<ParamValue> v;
+    for (const auto& p : kill->params) v.push_back({1, p.lower, p.upper});
+    auto add = [&](int x, int y) {
+        std::vector<int> slots(2);
+        slots[static_cast<size_t>(x_slot)] = x;
+        slots[static_cast<size_t>(y_slot)] = y;
+        Model c = m;
+        c.add_reaction("J99", kill->id, kill->rate, slots, {{x, 1}}, {}, v);
+        c.remove_unused();
+        return c;
+    };
+    // Q1 => with hidden Q2 as the modifier: both cut off. With observed ERK as the modifier: Q1 is linked.
+    CHECK(unanchored_species(add(q1, q2)) == 2);
+    CHECK(unanchored_species(add(q1, m.find_species("ERK_cell"))) == 0);
+}
+
+TEST_CASE("connectivity: a seed's subnetworks without an observed species are pruned") {
+    MutationContext ctx = context();
+    Rng rng(5);
+    Model m = with_reactions(ctx, rng, 3);
+    const size_t before = m.reactions.size();
+    Species h = m.species.back();
+    h.kind = SpeciesKind::Hidden;
+    h.id = "Q1_cell", h.entity = "Q1", h.compartment = 0;
+    const int q1 = m.add_species(h);
+    h.id = "Q2_cell", h.entity = "Q2";
+    const int q2 = m.add_species(h);
+    const ProcessEntry* e = nullptr;
+    for (const ProcessEntry* x : ctx.anonymous)
+        if (x->species.size() == 2 && x->consumed.size() == 1 && x->produced.size() == 1) e = x;
+    REQUIRE(e);
+    std::vector<int> slots(2);
+    slots[static_cast<size_t>(e->consumed[0].slot)] = q1;
+    slots[static_cast<size_t>(e->produced[0].slot)] = q2;
+    std::vector<ParamValue> v;
+    for (const auto& p : e->params) v.push_back({1, p.lower, p.upper});
+    m.add_reaction("J99", e->id, e->rate, slots, {{q1, 1}}, {{q2, 1}}, v);
+    m.rebuild();
+    REQUIRE(unanchored_species(m) == 2);
+
+    Model seed = prepare_seed(m, ctx);
+    CHECK(seed.reactions.size() == before);
+    CHECK(unanchored_species(seed) == 0);
+    CHECK(seed.find_species("Q1_cell") < 0);
+    CHECK(seed.find_species("Q2_cell") < 0);
+    // Every later change keeps it that way.
+    for (int k = 0; k < 500; ++k) {
+        mutate(seed, ctx, rng);
+        REQUIRE(unanchored_species(seed) == 0);
+    }
+}
+
 TEST_CASE("random initialization: every observed species is in a reaction") {
     MutationContext ctx = context();
     Rng rng(3);
@@ -386,4 +455,41 @@ TEST_CASE("parameter mutation: within bounds; probability 0 changes nothing, 1 c
     MutationContext wild = context(s);
     for (int k = 0; k < 20; ++k) mutate_parameters(m, wild, rng);
     CHECK(validate_model(m, wild) == "");
+}
+
+TEST_CASE("random initialization: covering the observed species comes before init.reactions") {
+    MutationSettings s = small_limits();
+    s.init_reactions = 1;  // fewer than covering four observed species in two compartments needs
+    MutationContext ctx = context(s);
+    Rng rng(21);
+    for (int k = 0; k < 20; ++k) {
+        Model m = random_model(ctx, rng);
+        CHECK(m.reactions.size() >= 2);  // one reaction can't involve species of both compartments' sets
+        for (const auto& id : ctx.observed()) {
+            const int sp = m.find_species(id);
+            bool in_reaction = false;
+            for (const auto& r : m.reactions)
+                for (int x : bound_species(r)) in_reaction = in_reaction || x == sp;
+            CAPTURE(id);
+            CHECK(in_reaction);
+        }
+    }
+}
+
+TEST_CASE("random initialization: an observed species that can't be put in a reaction is an error") {
+    MutationSettings s = small_limits();
+    s.max_reactions = 1;  // too few for four observed species in two compartments
+    MutationContext ctx = context(s);
+    Rng rng(21);
+    bool thrown = false;
+    try {
+        random_model(ctx, rng);
+    } catch (const std::invalid_argument& e) {
+        thrown = true;
+        const std::string what = e.what();
+        CAPTURE(what);
+        CHECK(what.find("network.max_reactions (1)") != std::string::npos);
+        CHECK(what.find("observed species '") != std::string::npos);
+    }
+    CHECK(thrown);
 }

@@ -12,6 +12,9 @@ namespace ensgen {
 struct ExportInfo {
     std::string library_hash;
     std::string seed, slot, attempt, data_version, fitness;
+    // The first data time, where fitness starts simulating; the export reproduces EnsGen's trajectory when simulated
+    // from this time (Antimony has no start time). Members carry the data's first values as initial values.
+    std::string start_time;
 };
 
 // A complete Antimony model that loads in Tellurium and reproduces EnsGen's trajectory. Rate laws are written in

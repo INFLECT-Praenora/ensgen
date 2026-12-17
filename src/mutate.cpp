@@ -371,7 +371,12 @@ bool op_rebind(Model& m, const MutationContext& ctx, Rng& rng) {
 
 }  // namespace
 
-int unanchored_species(const Model& m) {
+namespace {
+
+// Per species: whether its connected subnetwork contains an observed species. A reaction links every species it
+// involves: consumed, produced, species that appear only in its rate law (catalysts, modifiers) and the species of
+// its regulators.
+std::vector<char> anchored_species(const Model& m) {
     const size_t n = m.species.size();
     std::vector<size_t> parent(n);
     for (size_t i = 0; i < n; ++i) parent[i] = i;
@@ -387,12 +392,40 @@ int unanchored_species(const Model& m) {
         for (size_t k = 1; k < touched.size(); ++k)
             parent[find(static_cast<size_t>(touched[k]))] = find(static_cast<size_t>(touched[0]));
     }
-    std::vector<char> anchored(n, 0);
+    std::vector<char> root(n, 0);
     for (size_t i = 0; i < n; ++i)
-        if (m.species[i].kind == SpeciesKind::Observed) anchored[find(i)] = 1;
+        if (m.species[i].kind == SpeciesKind::Observed) root[find(i)] = 1;
+    std::vector<char> out(n);
+    for (size_t i = 0; i < n; ++i) out[i] = root[find(i)];
+    return out;
+}
+
+}  // namespace
+
+int unanchored_species(const Model& m) {
     int count = 0;
-    for (size_t i = 0; i < n; ++i) count += anchored[find(i)] ? 0 : 1;
+    for (char a : anchored_species(m)) count += a ? 0 : 1;
     return count;
+}
+
+int prune_unanchored(Model& m) {
+    const std::vector<char> anchored = anchored_species(m);
+    int removed = 0;
+    for (int j = static_cast<int>(m.reactions.size()) - 1; j >= 0; --j) {
+        // A reaction lies within one subnetwork, so its first species tells which.
+        const Reaction& r = m.reactions[static_cast<size_t>(j)];
+        const int s = !r.consumed.empty() ? r.consumed[0].species
+                      : !r.produced.empty() ? r.produced[0].species
+                      : !r.slots.empty()    ? r.slots[0]
+                                            : -1;
+        if (s >= 0 && !anchored[static_cast<size_t>(s)]) {
+            m.remove_reaction(j);
+            ++removed;
+        }
+    }
+    m.remove_unused();
+    m.rebuild();
+    return removed;
 }
 
 MutationContext::MutationContext(const ProcessLibrary& lib, std::shared_ptr<const std::vector<Compartment>> compartments,
@@ -486,9 +519,10 @@ bool apply_operator(Model& m, Operator op, const MutationContext& ctx, Rng& rng,
     std::set<std::string> sigs;
     for (const auto& r : c.reactions)
         if (!sigs.insert(reaction_signature(c, r)).second) return false;
-    // No free-floating subnetworks: species cut off from every observed species can't affect the fit. Compared
-    // with the model before, so a seed that already has some can still be edited (and lose them).
-    if (ctx.settings().require_connected && unanchored_species(c) > unanchored_species(m)) return false;
+    // No free-floating subnetworks (discussed with Lucian Smith, 2026-12): a part of the network with no observed
+    // species can't affect any prediction, so a change that leaves one is rejected. Seeds are pruned of such parts
+    // in prepare_seed, so every model starts without them.
+    if (ctx.settings().require_connected && unanchored_species(c) > 0) return false;
     c.rebuild();
     m = std::move(c);
     return true;
@@ -532,11 +566,22 @@ Model random_model(const MutationContext& ctx, Rng& rng) {
         }
         return false;
     };
+    // Covering the observed species comes first and may take more than init.reactions reactions; init.reactions
+    // is then only the number to fill up to. A species that can't be covered is an error, not skipped: it would sit
+    // at a constant value in every model of the run.
     for (const auto& id : ctx.observed()) {
-        for (int attempt = 0; attempt < 50; ++attempt) {
-            int s = m.find_species(id);
-            if (covered(s) || apply_operator(m, Operator::AddReaction, ctx, rng, s)) break;
-        }
+        const int s = m.find_species(id);
+        bool ok = covered(s);
+        for (int attempt = 0; attempt < 50 && !ok; ++attempt) ok = apply_operator(m, Operator::AddReaction, ctx, rng, s);
+        if (ok) continue;
+        if (static_cast<int>(m.reactions.size()) >= ctx.settings().max_reactions)
+            throw std::invalid_argument("random initialization: observed species '" + id +
+                                        "' is in no reaction: putting every observed species in a reaction takes "
+                                        "more than network.max_reactions (" +
+                                        std::to_string(ctx.settings().max_reactions) + ") reactions");
+        throw std::invalid_argument("random initialization: observed species '" + id +
+                                    "' is in no reaction: no process from the library could be added with it in 50 "
+                                    "attempts (does the library have a process for its compartment?)");
     }
     for (int failures = 0; static_cast<int>(m.reactions.size()) < ctx.settings().init_reactions && failures < 50;)
         if (!apply_operator(m, Operator::AddReaction, ctx, rng)) ++failures;
@@ -573,6 +618,7 @@ Model prepare_seed(const Model& seed, const MutationContext& ctx) {
         }
     m.remove_unused();
     m.rebuild();
+    if (ctx.settings().require_connected) prune_unanchored(m);
     std::string why = validate_model(m, ctx);
     if (!why.empty()) throw std::invalid_argument("seed model: " + why);
     return m;

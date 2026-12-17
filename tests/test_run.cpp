@@ -210,3 +210,63 @@ TEST_CASE("reduction drops a reaction the fit doesn't need and keeps the ones it
     CHECK(m.find_reaction("J3") < 0);
     CHECK(f < 1);
 }
+
+TEST_CASE("a member's export starts from the data's first values and reproduces the fitted trajectory") {
+    // Fitness starts each observed species at its first data value (init.observed_from_data), whatever the model's
+    // own initial value is. The member must carry those values, or its export starts elsewhere (spec section 12).
+    Model truth = r1_truth();
+    FitnessData fd = prepare_fitness(r1_data(truth), 0.1);
+    auto comps = std::make_shared<const std::vector<Compartment>>(truth.compartments());
+    MutationContext ctx(templates(), comps, {"A_cell", "B_cell", "C_cell"}, 1e-3, 1e3, MutationSettings{});
+    Model seed = truth;
+    for (auto& s : seed.species) s.initial *= 7;  // not what the data start from
+    seed.param_values[0] *= 2;
+    seed = prepare_seed(seed, ctx);
+
+    Rng rng(Rng::run_seed(1, 0, 0));
+    Integrator integ;
+    RunResult r = run_single(ctx, fd, settings(), rng, integ, {seed});
+    REQUIRE(r.converged);
+    for (size_t i = 0; i < 3; ++i) {
+        const int j = r.best.find_species(fd.data->species[i]);
+        REQUIRE(j >= 0);
+        CHECK(r.best.species[static_cast<size_t>(j)].initial == fd.first[i]);
+    }
+    // Read the export back and simulate it from its own initial values: same F as the run reported.
+    Model back;
+    REQUIRE(import_antimony(export_antimony(r.best), "member", back).ok());
+    FitnessOptions own = settings().fitness;
+    own.observed_from_data = false;
+    FitnessScratch scratch;
+    CHECK(fitness(back, fd, integ, own, scratch) == doctest::Approx(r.fitness).epsilon(1e-9));
+}
+
+TEST_CASE("run.max_rhs_evals abandons a run once its simulations have done that much work") {
+    Model truth = r1_truth();
+    FitnessData fd = prepare_fitness(r1_data(truth), 0.1);
+    auto comps = std::make_shared<const std::vector<Compartment>>(truth.compartments());
+    MutationContext ctx(templates(), comps, {"A_cell", "B_cell", "C_cell"}, 1e-3, 1e3, MutationSettings{});
+    RunSettings s = settings();
+    s.population = 8;
+    s.threshold = 0;  // never converges
+    auto run = [&](long long budget) {
+        s.max_rhs_evals = budget;
+        Rng rng(Rng::run_seed(3, 0, 0));
+        Integrator integ;
+        return run_single(ctx, fd, s, rng, integ);
+    };
+    RunResult unlimited = run(0);
+    CHECK(unlimited.generations == s.max_generations);
+    CHECK_FALSE(unlimited.work_limit);
+    CHECK(unlimited.simulations > 0);
+    CHECK(unlimited.rhs_evals >= unlimited.sim_steps);
+    // A budget of a tenth of that stops early, just past the budget, and the same way every time.
+    const long long budget = unlimited.rhs_evals / 10;
+    RunResult a = run(budget), b = run(budget);
+    CHECK(a.work_limit);
+    CHECK_FALSE(a.converged);
+    CHECK(a.generations < unlimited.generations);
+    CHECK(a.rhs_evals > budget);
+    CHECK(a.generations == b.generations);
+    CHECK(export_antimony(a.best) == export_antimony(b.best));
+}

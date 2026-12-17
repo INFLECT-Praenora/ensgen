@@ -42,6 +42,8 @@ struct Integrator::Impl {
     SUNLinearSolver LS = nullptr;
     long n = -1;
     int creations = 0;
+    long rhs_evals = 0;  // this simulation's
+    long max_rhs_evals = 0;  // SimOptions::max_rhs_evals of this simulation (0: no limit)
     const Model* model = nullptr;
     std::vector<double> rates, stack;
 
@@ -64,6 +66,9 @@ namespace {
 
 int rhs_callback(realtype, N_Vector y, N_Vector ydot, void* user_data) {
     auto* p = static_cast<Integrator::Impl*>(user_data);
+    // Over the budget: unrecoverable, so CVODE returns at once. A single CVode call can otherwise go on for a very
+    // long time (step retries with Jacobian updates on a stiff model), and a check between steps never runs.
+    if (++p->rhs_evals > p->max_rhs_evals && p->max_rhs_evals > 0) return -1;
     const double* c = N_VGetArrayPointer(y);
     double* d = N_VGetArrayPointer(ydot);
     ode_rhs(*p->model, c, d, p->rates.data(), p->stack.data());
@@ -127,9 +132,12 @@ SimResult Integrator::simulate(const Model& m, const std::vector<double>& y0, do
     p.model = &m;
     p.rates.resize(m.reactions.size());
     p.stack.resize(std::max<size_t>(m.stack_size(), 1));
+    p.rhs_evals = 0;
+    p.max_rhs_evals = opt.max_rhs_evals;
     auto fail = [&](SimStatus s, double t) {
         res.status = s;
         res.t_fail = t;
+        res.rhs_evals = p.rhs_evals;
         return res;
     };
 
@@ -169,6 +177,7 @@ SimResult Integrator::simulate(const Model& m, const std::vector<double>& y0, do
         realtype tret = t;
         const int flag = CVode(p.mem, t_end, p.y, &tret, CV_ONE_STEP);
         if (flag < 0) {
+            if (opt.max_rhs_evals > 0 && p.rhs_evals > opt.max_rhs_evals) return fail(SimStatus::StepLimit, t);
             switch (flag) {
                 case CV_TOO_MUCH_WORK: return fail(SimStatus::StepLimit, t);
                 case CV_RHSFUNC_FAIL:
@@ -198,6 +207,7 @@ SimResult Integrator::simulate(const Model& m, const std::vector<double>& y0, do
         t = tret;
         if (tret >= t_end) break;
     }
+    res.rhs_evals = p.rhs_evals;
     return res;
 }
 

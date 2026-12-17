@@ -27,8 +27,11 @@
 //     --rebind X           mutate.rebind.weight                 (library default)
 //     --max-hidden N       network.max_hidden_species           (library default)
 //     --max-steps N        integrator.max_steps                 (library default)
+//     --max-rhs N          integrator.max_rhs_evals             (library default)
+//     --max-rhs-evals N    run.max_rhs_evals: abandon a run after N right-hand-side evaluations (library default)
 //     --seed N             master seed (default 1); run r uses Rng::run_seed(N, r, 0)
-//     --trace N            print the best F and niche count every N generations
+//     --trace N            print the best F, niche count, and mean CVODE steps and right-hand-side evaluations per
+//                          simulation every N generations
 //     --print              print each best model's structure
 //     --export DIR         write each run's best model to DIR/run_NN.ant (DIR must exist)
 //     --fit-until T        fit only the data at t <= T (the data still run to t = 20); prints each converged
@@ -168,6 +171,8 @@ int main(int argc, char** argv) {
         else if (a == "--rtol") rs.fitness.sim.rtol = val();
         else if (a == "--atol") rs.fitness.sim.atol = val();
         else if (a == "--max-steps") rs.fitness.sim.max_steps = static_cast<long>(val());
+        else if (a == "--max-rhs") rs.fitness.sim.max_rhs_evals = static_cast<long>(val());
+        else if (a == "--max-rhs-evals") rs.max_rhs_evals = static_cast<long long>(val());
         else if (a == "--seed") seed0 = static_cast<uint64_t>(val());
         else if (a == "--print") print = true;
         else if (a == "--export" && i + 1 < argc) export_dir = argv[++i];
@@ -274,13 +279,24 @@ int main(int argc, char** argv) {
         Rng rng(Rng::run_seed(seed0, r, 0));
         size_t niches = 0, ng = 0;
         double dsum = 0;
+        long last_sims = 0, last_steps = 0;
+        long long last_rhs = 0;
         auto t0 = std::chrono::steady_clock::now();
         RunResult res = run_single(ctx, fd, rs, rng, integ, seeds, [&](const GenerationInfo& g) {
             niches += g.niches;
             dsum += g.distance_threshold;
             ++ng;
-            if (trace > 0 && g.generation % trace == 0)
-                std::printf("    gen %5ld best F %.4g niches %zu\n", g.generation, g.best, g.niches);
+            if (trace > 0 && g.generation % trace == 0) {
+                const double ds = static_cast<double>(g.simulations - last_sims);
+                std::printf("    gen %5ld best F %.4g niches %zu  per simulation: %.0f steps, %.0f rhs  %.1f s\n",
+                            g.generation, g.best, g.niches, ds > 0 ? static_cast<double>(g.sim_steps - last_steps) / ds : 0.0,
+                            ds > 0 ? static_cast<double>(g.rhs_evals - last_rhs) / ds : 0.0,
+                            std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+                std::fflush(stdout);
+                last_sims = g.simulations;
+                last_steps = g.sim_steps;
+                last_rhs = g.rhs_evals;
+            }
         });
         double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         total_sec += sec;
@@ -300,10 +316,15 @@ int main(int argc, char** argv) {
             gens.push_back(static_cast<double>(res.generations));
         }
         std::printf("run %2d: %-9s F=%-10.3g generations=%-5ld %6.2f s  reactions=%-2zu true structure=%d "
-                    "true topology=%d  mean niches=%.1f  mean distance=%.2f  hidden=%d  before reduce=%zu\n",
+                    "true topology=%d  mean niches=%.1f  mean distance=%.2f  hidden=%d  before reduce=%zu  "
+                    "per simulation: steps=%.0f rhs=%.0f (max ok %ld, %ld over budget)%s\n",
                     r, res.converged ? "converged" : "FAILED", res.fitness, res.generations, sec,
                     res.best.reactions.size(), ex, to, static_cast<double>(niches) / ng, dsum / ng,
-                    hidden_count(res.best), res.reactions_before_reduce);
+                    hidden_count(res.best), res.reactions_before_reduce,
+                    res.simulations > 0 ? static_cast<double>(res.sim_steps) / res.simulations : 0.0,
+                    res.simulations > 0 ? static_cast<double>(res.rhs_evals) / res.simulations : 0.0,
+                    res.max_ok_rhs, res.failed_work,
+                    res.work_limit ? "  (run.max_rhs_evals reached)" : "");
         if (fit_until < 1e300 || fc.is_open()) {
             double ef, ea;
             forecast(res.best, r, res.converged, ef, ea);

@@ -72,9 +72,10 @@ TEST_CASE("the export contains the parts of section 12") {
     info.attempt = "1";
     info.data_version = "2";
     info.fitness = "0.42";
+    info.start_time = "5";
     std::string t = export_antimony(m, info);
-    CHECK(t.find("// process library abc123; rng.seed 7; slot 3; attempt 1; data version 2; fitness 0.42\n") !=
-          std::string::npos);
+    CHECK(t.find("// process library abc123; rng.seed 7; slot 3; attempt 1; data version 2; fitness 0.42; "
+                 "simulate from t = 5\n") != std::string::npos);
     CHECK(t.find("compartment blood = 5\n") != std::string::npos);
     CHECK(t.find("species Drug_blood in blood = 20") != std::string::npos);
     CHECK(t.find("Drug_blood identity \"http://identifiers.org/chebi/CHEBI:1234\"\n") != std::string::npos);

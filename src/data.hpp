@@ -82,11 +82,22 @@ struct FitnessOptions {
 struct FitnessScratch {
     std::vector<double> y0, out;
     std::vector<int> index;
+    long simulations = 0;  // simulations run with this scratch (statistics)
+    long steps = 0;        // CVODE steps they took in all
+    long long rhs_evals = 0;  // and right-hand-side evaluations
+    long max_ok_rhs = 0;      // most right-hand-side evaluations one successful simulation took
+    long failed_work = 0;     // simulations that failed on integrator.max_steps or max_rhs_evals
 };
 // With a finite `bound`, the simulation stops as soon as the residuals summed so far already give F > bound, and the
 // partial F (a lower bound on F, itself > bound) is returned: the model is known to be worse than the bound.
 double fitness(const Model& m, const FitnessData& fd, Integrator& integ, const FitnessOptions& opt,
                FitnessScratch& scratch, double bound = std::numeric_limits<double>::infinity());
+
+// Writes the initial values fitness simulates with into the model: with observed_from_data, each observed species
+// that has a value at the first data time gets that value as its initial value (fitness ignores the model's own
+// value there). Run results pass through this, so an exported member starts where the fitted trajectory started and
+// reproduces it (spec section 12). Fitness is unchanged.
+void apply_data_initials(Model& m, const FitnessData& fd, const FitnessOptions& opt);
 
 // Selection score: F plus the optional size penalty complexity_weight x (number of parameters) / M.
 double penalized_fitness(double f, const Model& m, const FitnessData& fd, double complexity_weight);
