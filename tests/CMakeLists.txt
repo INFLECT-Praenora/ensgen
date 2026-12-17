@@ -15,6 +15,7 @@ add_executable(ensgen_tests
   test_model.cpp
   test_library.cpp
   test_engine.cpp
+  test_ensemble.cpp
   test_export.cpp
   test_data.cpp
   test_mutate.cpp
@@ -69,3 +70,9 @@ add_executable(evolve_trial tools/evolve_trial.cpp)
 target_include_directories(evolve_trial PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(evolve_trial PRIVATE ensgen_static)
 ensgen_warnings(evolve_trial)
+
+# M7 scaling check (not a test): ensemble wall time at several thread counts, through the C API.
+add_executable(ensemble_bench tools/ensemble_bench.cpp)
+target_include_directories(ensemble_bench PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(ensemble_bench PRIVATE ensgen_static)
+ensgen_warnings(ensemble_bench)

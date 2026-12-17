@@ -3,6 +3,7 @@
 
 #include "config.hpp"
 #include "data.hpp"
+#include "ensemble.hpp"
 #include "export.hpp"
 #include "library.hpp"
 #include "model.hpp"
@@ -12,7 +13,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <cstdio>
 #include <exception>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -36,6 +39,8 @@ struct ens_handle {
     ensgen::DataStore data;
     std::vector<ensgen::Model> seeds;  // seed models (init.mode = seed), on the handle's compartments
     std::vector<const char*> request_species;  // pointers into data.species(), for ens_get_data_request
+    // Created by the first push. Shared so that ens_wait and ens_stop can wait without holding `mutex`.
+    std::shared_ptr<ensgen::Ensemble> ensemble;
 
     std::mutex error_mutex;
     std::unordered_map<std::thread::id, std::string> errors;  // last error per calling thread
@@ -94,12 +99,6 @@ int need_configuring(ens_handle* h, const char* fn) {
     return ENS_OK;
 }
 
-int not_yet(ens_handle* h, const char* fn, const char* milestone) {
-    return guarded(h, fn, [&]() -> int {
-        return fail(h, ENS_ERR_STATE, std::string(fn) + " is not implemented yet (milestone " + milestone + ")");
-    });
-}
-
 int set_value(ens_handle* h, const char* fn, const char* key, const Value& v) {
     return guarded(h, fn, [&]() -> int {
         if (int rc = need_key(h, fn, key)) return rc;
@@ -143,7 +142,14 @@ ens_handle* ens_create(void) {
     }
 }
 
-void ens_destroy(ens_handle* h) { delete h; }
+void ens_destroy(ens_handle* h) {
+    if (!h) return;
+    try {
+        if (h->ensemble) h->ensemble->stop();
+    } catch (...) {
+    }
+    delete h;
+}
 
 const char* ens_last_error(ens_handle* h) {
     if (!h) return g_null_handle_error.c_str();
@@ -217,8 +223,6 @@ int ens_load_config(ens_handle* h, const char* path) {
         return report(h, h->config.load_file(path));
     });
 }
-
-// ---- Not implemented yet: each returns ENS_ERR_STATE naming the milestone that delivers it. ----
 
 int ens_add_compartment(ens_handle* h, const char* name, double volume) {
     const char* fn = "ens_add_compartment";
@@ -333,48 +337,216 @@ int ens_push_data(ens_handle* h, const ens_timeseries* ts) {
         p.values.assign(ts->values, ts->values + np * ns);
         if (ts->sigma) p.sigma.assign(ts->sigma, ts->sigma + np * ns);
         if (ts->missing) p.missing.assign(ts->missing, ts->missing + np * ns);
+        if (h->state == ENS_CONFIGURING) {
+            // The first push starts the run (CONFIGURING -> RUNNING). Checked on a copy of the data store, so a
+            // configuration error leaves the handle as it was and the host can fix it and push again.
+            ensgen::DataStore data = h->data;
+            ensgen::Status st = data.push(p);
+            if (!st.ok()) return fail(h, st.code, std::string(fn) + ": " + st.message);
+            ensgen::EnsembleInputs in;
+            in.config = h->config;
+            in.compartments = std::make_shared<const std::vector<ensgen::Compartment>>(h->compartments);
+            in.library = std::make_shared<const ensgen::ProcessLibrary>(h->library);
+            in.observed = data.species();
+            in.seeds = h->seeds;
+            in.data = data.current();
+            in.data_version = data.version();
+            std::shared_ptr<ensgen::Ensemble> e;
+            try {
+                e = std::make_shared<ensgen::Ensemble>(std::move(in));
+            } catch (const std::invalid_argument& ex) {
+                return fail(h, ENS_ERR_ARG, std::string(fn) + ": cannot start: " + ex.what());
+            }
+            h->data = std::move(data);
+            h->ensemble = e;
+            h->state = ENS_RUNNING;
+            e->start();
+            return ENS_OK;
+        }
+        // M8: later pushes re-score the ensemble. Until then they are stored but the runs keep the first version.
         ensgen::Status st = h->data.push(p);
         if (!st.ok()) return fail(h, st.code, std::string(fn) + ": " + st.message);
-        // M7/M8: the first push starts the run (CONFIGURING -> RUNNING).
         return ENS_OK;
     });
 }
+
+namespace {
+
+// The handle's state follows the ensemble's (the scheduler moves it to COMPLETE or STOPPED).
+void sync_state(ens_handle* h) {
+    if (!h->ensemble || h->state == ENS_STOPPED) return;
+    switch (h->ensemble->status().state) {
+        case ensgen::EnsembleState::Running: h->state = ENS_RUNNING; break;
+        case ensgen::EnsembleState::Complete: h->state = ENS_COMPLETE; break;
+        case ensgen::EnsembleState::Stopped: h->state = ENS_STOPPED; break;
+    }
+}
+
+// The members snapshot, or an error if there is no ensemble yet.
+int member(ens_handle* h, const char* fn, int i, ensgen::Member& out) {
+    if (!h->ensemble) return fail(h, ENS_ERR_STATE, std::string(fn) + ": no data has been pushed yet");
+    std::vector<ensgen::Member> ms = h->ensemble->members();
+    if (i < 0 || static_cast<size_t>(i) >= ms.size())
+        return fail(h, ENS_ERR_ARG, std::string(fn) + ": member " + std::to_string(i) + " out of range (" +
+                                        std::to_string(ms.size()) + " members)");
+    out = std::move(ms[static_cast<size_t>(i)]);
+    return ENS_OK;
+}
+
+std::string fmt17(double v) {
+    char buf[40];
+    std::snprintf(buf, sizeof buf, "%.17g", v);
+    return buf;
+}
+
+}  // namespace
 
 int ens_get_status(ens_handle* h, ens_status* out) {
     const char* fn = "ens_get_status";
     return guarded(h, fn, [&]() -> int {
         if (!out) return fail(h, ENS_ERR_ARG, std::string(fn) + ": output pointer is NULL");
+        sync_state(h);
         ens_status s{};
         s.state = h->state;
-        int64_t n = 0;
-        Value v;
-        if (h->config.get("ensemble.size", KeyType::Int, v).ok()) n = std::get<int64_t>(v);
-        s.n_target = static_cast<int>(n);
         s.data_version = h->data.version();
+        if (h->ensemble) {
+            ensgen::EnsembleStatus e = h->ensemble->status();
+            s.n_target = e.n_target;
+            s.n_converged = e.n_converged;
+            s.n_evolving = e.n_evolving;
+            s.n_resuming = e.n_resuming;
+            s.n_failed_runs = e.n_failed_runs;
+            s.best_fitness = e.best_fitness;
+            s.worst_member_fitness = e.worst_member_fitness;
+        } else {
+            Value v;
+            if (h->config.get("ensemble.size", KeyType::Int, v).ok()) s.n_target = static_cast<int>(std::get<int64_t>(v));
+            s.best_fitness = s.worst_member_fitness = std::numeric_limits<double>::infinity();
+        }
         *out = s;
         return ENS_OK;
     });
 }
 
-int ens_wait(ens_handle* h, int) { return not_yet(h, "ens_wait", "M7"); }
+int ens_wait(ens_handle* h, int timeout_ms) {
+    const char* fn = "ens_wait";
+    std::shared_ptr<ensgen::Ensemble> e;
+    int rc = guarded(h, fn, [&]() -> int {
+        if (!h->ensemble) return fail(h, ENS_ERR_STATE, std::string(fn) + ": no data has been pushed yet");
+        e = h->ensemble;
+        return ENS_OK;
+    });
+    if (rc != ENS_OK) return rc;
+    bool done = false;
+    try {
+        done = e->wait(timeout_ms);  // without the handle lock: status calls keep working meanwhile
+    } catch (const std::exception& ex) {
+        return guarded(h, fn, [&]() -> int { return fail(h, ENS_ERR_INTERNAL, std::string(fn) + ": " + ex.what()); });
+    }
+    if (!done) return ENS_TIMEOUT;
+    return guarded(h, fn, [&]() -> int {
+        sync_state(h);
+        if (h->state == ENS_COMPLETE) return ENS_OK;
+        std::string why = e->status().error;
+        return fail(h, ENS_ERR_STATE, std::string(fn) + ": the handle has stopped" + (why.empty() ? "" : ": " + why));
+    });
+}
 
 int ens_stop(ens_handle* h) {
-    return guarded(h, "ens_stop", [&]() -> int {
+    std::shared_ptr<ensgen::Ensemble> e;
+    int rc = guarded(h, "ens_stop", [&]() -> int {
         h->state = ENS_STOPPED;
+        e = h->ensemble;
+        return ENS_OK;
+    });
+    if (rc != ENS_OK || !e) return rc;
+    try {
+        e->stop();  // waits for the workers, without the handle lock
+    } catch (...) {
+        return guarded(h, "ens_stop", [&]() -> int { return fail(h, ENS_ERR_INTERNAL, "ens_stop: internal error"); });
+    }
+    return ENS_OK;
+}
+
+int ens_get_member_count(ens_handle* h, int* n) {
+    const char* fn = "ens_get_member_count";
+    return guarded(h, fn, [&]() -> int {
+        if (!n) return fail(h, ENS_ERR_ARG, std::string(fn) + ": output pointer is NULL");
+        *n = h->ensemble ? static_cast<int>(h->ensemble->members().size()) : 0;
         return ENS_OK;
     });
 }
 
-int ens_get_member_count(ens_handle* h, int*) { return not_yet(h, "ens_get_member_count", "M7"); }
-
-int ens_get_member_fitness(ens_handle* h, int, double*) { return not_yet(h, "ens_get_member_fitness", "M7"); }
-
-int ens_export_member_antimony(ens_handle* h, int, char**) {
-    return not_yet(h, "ens_export_member_antimony", "M7");
+int ens_get_member_fitness(ens_handle* h, int i, double* f) {
+    const char* fn = "ens_get_member_fitness";
+    return guarded(h, fn, [&]() -> int {
+        if (!f) return fail(h, ENS_ERR_ARG, std::string(fn) + ": output pointer is NULL");
+        ensgen::Member m;
+        if (int rc = member(h, fn, i, m)) return rc;
+        *f = m.fitness;
+        return ENS_OK;
+    });
 }
 
-int ens_simulate_member(ens_handle* h, int, int, const double*, int, const char**, double*) {
-    return not_yet(h, "ens_simulate_member", "M7");
+int ens_export_member_antimony(ens_handle* h, int i, char** text) {
+    const char* fn = "ens_export_member_antimony";
+    return guarded(h, fn, [&]() -> int {
+        if (!text) return fail(h, ENS_ERR_ARG, std::string(fn) + ": output pointer is NULL");
+        ensgen::Member m;
+        if (int rc = member(h, fn, i, m)) return rc;
+        ensgen::ExportInfo info;
+        Value v;
+        h->config.get("rng.seed", KeyType::Int, v);
+        info.seed = std::to_string(std::get<int64_t>(v));
+        info.slot = std::to_string(m.slot);
+        info.attempt = std::to_string(m.attempt);
+        info.data_version = std::to_string(h->ensemble->status().data_version);
+        info.fitness = fmt17(m.fitness);
+        info.start_time = fmt17(h->ensemble->fitness_data().t0);
+        *text = copy_string(ensgen::export_antimony(m.model, info));
+        return ENS_OK;
+    });
+}
+
+int ens_simulate_member(ens_handle* h, int i, int n_times, const double* times, int n_species, const char** species,
+                        double* out) {
+    const char* fn = "ens_simulate_member";
+    return guarded(h, fn, [&]() -> int {
+        if (n_times < 1 || !times) return fail(h, ENS_ERR_ARG, std::string(fn) + ": need n_times >= 1 times");
+        if (n_species < 1 || !species) return fail(h, ENS_ERR_ARG, std::string(fn) + ": need n_species >= 1 species");
+        if (!out) return fail(h, ENS_ERR_ARG, std::string(fn) + ": output pointer is NULL");
+        ensgen::Member m;
+        if (int rc = member(h, fn, i, m)) return rc;
+        std::vector<int> idx;
+        for (int k = 0; k < n_species; ++k) {
+            if (!species[k]) return fail(h, ENS_ERR_ARG, std::string(fn) + ": species " + std::to_string(k) + " is NULL");
+            const int j = m.model.find_species(species[k]);
+            if (j < 0)
+                return fail(h, ENS_ERR_ARG, std::string(fn) + ": member " + std::to_string(i) + " has no species '" +
+                                                species[k] + "'");
+            idx.push_back(j);
+        }
+        // Starts where fitness starts, at the first data time, from the member's initial values.
+        const double t0 = h->ensemble->fitness_data().t0;
+        std::vector<double> ts(times, times + n_times);
+        for (size_t k = 0; k < ts.size(); ++k)
+            if (!(ts[k] >= t0) || (k > 0 && !(ts[k] > ts[k - 1])))
+                return fail(h, ENS_ERR_ARG, std::string(fn) + ": times must increase and start at or after t = " +
+                                                fmt17(t0) + " (the first data time)");
+        std::vector<double> y0;
+        for (const auto& sp : m.model.species) y0.push_back(sp.initial);
+        std::vector<double> traj;
+        ensgen::Integrator integ;
+        const ensgen::SimResult r = integ.simulate(m.model, y0, t0, ts, traj, h->ensemble->run_settings().fitness.sim);
+        if (!r.ok())
+            return fail(h, ENS_ERR_ARG, std::string(fn) + ": simulation failed (" + ensgen::sim_status_name(r.status) +
+                                            " at t = " + fmt17(r.t_fail) + ")");
+        const size_t ns = m.model.species.size();
+        for (size_t t = 0; t < ts.size(); ++t)
+            for (size_t k = 0; k < idx.size(); ++k)
+                out[t * idx.size() + k] = traj[t * ns + static_cast<size_t>(idx[k])];
+        return ENS_OK;
+    });
 }
 
 }  // extern "C"

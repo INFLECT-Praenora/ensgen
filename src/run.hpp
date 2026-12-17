@@ -8,6 +8,7 @@
 #include "mutate.hpp"
 #include "rng.hpp"
 
+#include <atomic>
 #include <functional>
 #include <limits>
 #include <string>
@@ -36,6 +37,8 @@ struct RunSettings {
     double threshold_step = 0.05;      // speciation.threshold_step
     bool reduce = false;               // run.reduce: prune the converged member (reduce_model) before returning it
     FitnessOptions fitness;            // integrator settings, init.observed_from_data
+    // Set by another thread to stop the run at its next generation boundary (ens_stop). Not owned.
+    const std::atomic<bool>* stop = nullptr;
 };
 RunSettings run_settings(const Config& c);
 
@@ -51,7 +54,23 @@ struct RunResult {
     long max_ok_rhs = 0;     // most right-hand-side evaluations one successful simulation took
     long failed_work = 0;    // simulations that failed on integrator.max_steps or integrator.max_rhs_evals
     bool work_limit = false; // abandoned at run.max_rhs_evals
+    bool stopped = false;    // stopped through RunSettings::stop
 };
+
+// One fitness evaluation, the unit of work the thread pool runs (spec section 11). Pure: it uses no random numbers
+// and writes only its own result, so the order in which tasks run never matters.
+struct EvalTask {
+    const Model* model = nullptr;
+    const FitnessData* data = nullptr;
+    const FitnessOptions* options = nullptr;
+    double bound = std::numeric_limits<double>::infinity();  // early stop (fitness)
+    double f = 0;      // result: unpenalized F
+    SimStats stats;    // result: work done
+};
+// Runs a task with a worker's own integrator and scratch space.
+void run_eval_task(EvalTask& t, Integrator& integ, FitnessScratch& scratch);
+// Evaluates a batch of tasks (all of one generation of one run) and returns when every one has its result.
+using Evaluator = std::function<void(std::vector<EvalTask>&)>;
 
 // Model reduction (not in the spec; ModelEvolver prunes the same way): repeatedly removes the one reaction or
 // regulator whose removal gives the lowest F, as long as F stays below `threshold` and no subnetwork is cut off
@@ -103,8 +122,14 @@ std::vector<size_t> allocate_offspring(const std::vector<Niche>& niches, const s
 // reached, speciate, allocate offspring to niches, keep each niche's best survival_fraction as parents and its
 // best `elites` unchanged (the run's best model always survives), and fill each niche's share with copies of
 // random parents, each given one mutation event.
+// Evaluations run one after another on `integ`.
 RunResult run_single(const MutationContext& ctx, const FitnessData& data, const RunSettings& settings, Rng& rng,
                      Integrator& integ, const std::vector<Model>& seeds = {},
+                     const std::function<void(const GenerationInfo&)>& on_generation = {});
+// Each generation's evaluations go to `evaluate` as one batch (the ensemble's thread pool). `integ` is still used
+// for run.reduce, on the calling thread.
+RunResult run_single(const MutationContext& ctx, const FitnessData& data, const RunSettings& settings, Rng& rng,
+                     Integrator& integ, const Evaluator& evaluate, const std::vector<Model>& seeds,
                      const std::function<void(const GenerationInfo&)>& on_generation = {});
 
 }  // namespace ensgen

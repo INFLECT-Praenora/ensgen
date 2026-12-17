@@ -70,6 +70,7 @@ set(ENSGEN_SOURCES
   src/config.cpp
   src/data.cpp
   src/engine.cpp
+  src/ensemble.cpp
   src/export.cpp
   src/expr.cpp
   src/library.cpp
@@ -92,12 +93,16 @@ function(ensgen_warnings target)
   endif()
 endfunction()
 
+find_package(Threads REQUIRED)
+
 function(ensgen_library target kind)
   add_library(${target} ${kind} ${ENSGEN_SOURCES})
   target_include_directories(${target}
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_BINARY_DIR}/generated)
   target_link_libraries(${target} PRIVATE ${ENSGEN_SUNDIALS_LIBS})
+  # The worker pool (spec section 11). PUBLIC: a static library's users must link the thread library too.
+  target_link_libraries(${target} PUBLIC Threads::Threads)
   set_target_properties(${target} PROPERTIES
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON

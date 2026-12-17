@@ -28,6 +28,34 @@ jobs:
       - name: Test
         run: ctest --test-dir build -C Debug --output-on-failure
 
+  # M7: the worker pool and run control under ThreadSanitizer, and leaks and memory errors (ens_stop,
+  # ens_destroy) under AddressSanitizer. SUNDIALS is built with the same flags.
+  sanitizers:
+    name: Linux Clang ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: ThreadSanitizer,  flags: "-fsanitize=thread" }
+          - { name: AddressSanitizer, flags: "-fsanitize=address,undefined -fno-sanitize-recover=undefined" }
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: >
+          CC=clang CXX=clang++ cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DENSGEN_WERROR=ON
+          -DENSGEN_BUILD_SHARED=OFF
+          "-DCMAKE_C_FLAGS=${{ matrix.flags }} -fno-omit-frame-pointer"
+          "-DCMAKE_CXX_FLAGS=${{ matrix.flags }} -fno-omit-frame-pointer"
+          "-DCMAKE_EXE_LINKER_FLAGS=${{ matrix.flags }}"
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        env:
+          TSAN_OPTIONS: halt_on_error=1 second_deadlock_stack=1
+          ASAN_OPTIONS: detect_leaks=1
+        run: ctest --test-dir build --output-on-failure
+
   emscripten:
     name: Emscripten
     runs-on: ubuntu-latest

@@ -42,12 +42,15 @@ TEST_CASE("configuration is refused once the handle has stopped") {
     ens_destroy(h);
 }
 
-TEST_CASE("functions of later milestones say so") {
+TEST_CASE("run control before the first push") {
     ens_handle* h = ens_create();
-    CHECK(ens_get_member_count(h, nullptr) == ENS_ERR_STATE);
-    CHECK(std::strstr(ens_last_error(h), "not implemented yet (milestone M7)") != nullptr);
+    int n = -1;
+    CHECK(ens_get_member_count(h, &n) == ENS_OK);
+    CHECK(n == 0);
     CHECK(ens_wait(h, 0) == ENS_ERR_STATE);
-    CHECK(std::strstr(ens_last_error(h), "M7") != nullptr);
+    CHECK(std::strstr(ens_last_error(h), "no data has been pushed") != nullptr);
+    double f = 0;
+    CHECK(ens_get_member_fitness(h, 0, &f) == ENS_ERR_STATE);
     ens_destroy(h);
 }
 

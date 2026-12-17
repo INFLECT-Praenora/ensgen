@@ -19,12 +19,12 @@ changes as we learn what works.
 | M4 | Data store and fitness | done |
 | M5 | Mutation operators and a single run | done |
 | M6 | Speciation, full run (the spec's optional Levenberg–Marquardt dropped 2026-12-03) | done except R2 throughput, not confirmed on the reference machine: 17.9-19.5 s per usable model with `mutate.param.scale` 0.1 (target 20 s; see below) |
-| M7 | Ensemble manager and threading | not started |
+| M7 | Ensemble manager and threading | done except two checks this machine can't run: the 10x scaling on 16 cores and the ThreadSanitizer/AddressSanitizer jobs (added to CI, see below) |
 | M8 | Streaming data and the two-threshold lifecycle | not started |
 | M9 | Test harness, reference problems, forecast evaluation | not started |
 | M10 | Integration release and WebAssembly build | not started |
 
-API functions of later milestones exist already and return `ENS_ERR_STATE` with a message naming the milestone.
+Every API function is implemented. Pushes after the first are stored but don't yet re-score the ensemble (M8).
 
 ## Process library
 
@@ -107,7 +107,7 @@ no sigma, sigma = `fitness.rel_sigma` x the species' largest |value|, or `fitnes
 starts at its value there (its model value if that point is missing). F is +inf if the simulation fails or the
 model lacks an observed species.
 
-The first push will start the run (CONFIGURING to RUNNING) once the ensemble manager exists (M7).
+The first push starts the run (CONFIGURING to RUNNING; see Ensemble manager).
 
 ## Mutation and a single run
 
@@ -127,7 +127,8 @@ Mutation follows spec section 7. Choices the spec leaves open:
   `A_TRANS` and `A_EXCH` in plbuild's library.
 - A regulator's species is drawn from the reaction's compartment; its type comes from the modifier entry.
 - Evolvable initial values (hidden species, and observed ones when `init.observed_from_data` is false) range
-  over a span the caller gives the mutation context; ensemble runs will derive it from the data scale (M7).
+  over a span the caller gives the mutation context; the ensemble uses 1e-3 to 1e3 times the largest |value| in the
+  data, as `evolve_trial` does.
 - An operator that would duplicate a reaction's signature counts as having nothing to act on and is redrawn.
 - **Not in the spec: no free-floating subnetworks** (`mutate.require_connected`, default on; agreed with Lucian Smith,
   2026-12). Reactions link species into connected subnetworks: every species a reaction involves counts, consumed,
@@ -414,6 +415,51 @@ Open: R2 throughput on the reference machine with the final defaults; whether us
 structure (R2-R5).
 Settled with the PI: the R1 criterion and what R2 is (2026-12-01), no LM (2026-12-03).
 
+## Ensemble manager (M7)
+
+The first `ens_push_data` checks the configuration (library, compartments, observed species, seed models for
+`init.mode = seed`, the cross-key checks) on a copy of the data store; on an error it returns `ENS_ERR_ARG` and
+the handle stays in CONFIGURING with its data unchanged, so the host can fix the configuration and push again.
+Otherwise the handle goes to RUNNING and the pool starts.
+
+- **One pool, `threads` workers** (0 = all hardware threads), plus no scheduler thread: scheduling happens on the
+  workers. A worker evaluates queued tasks first; when there are none it starts the run of a slot that needs one.
+  A run's serial steps execute on the worker that runs it; each generation's evaluations go to the pool as one
+  batch, and that worker evaluates tasks (its own run's or another's) until its batch is done. So at most
+  `threads` threads are busy, at most `threads` runs are active, and once fewer runs remain than workers the idle
+  workers evaluate for the remaining runs. Workers claim a batch's tasks with an atomic counter; the lock is taken
+  once per batch, not per task.
+- **Per worker:** one CVODE instance and its scratch space. Evaluation tasks use no random numbers and write their
+  results by index, and each run's stream is seeded from (`rng.seed`, slot, attempt), so a batch-mode ensemble is
+  bitwise identical for any thread count (tested for 1, 3 and 8 threads).
+- **Restarts:** a run that ends at `run.max_generations` (or `run.max_rhs_evals`) without converging restarts in
+  the same slot with the next attempt number and counts toward `ensemble.max_failed_runs`; reaching that limit
+  (0 = no limit) stops the handle, and `ens_wait` returns `ENS_ERR_STATE` naming the reason. COMPLETE when every
+  slot holds a converged member.
+- **`ens_wait`** waits without holding the handle lock, so status and member calls keep working. It returns
+  `ENS_OK` when COMPLETE, `ENS_TIMEOUT` on timeout and `ENS_ERR_STATE` (with the reason) if the handle stopped.
+  `ens_wait(h, -1)` waits without a limit.
+- **`ens_stop`** and **`ens_destroy`** set a stop flag that every run checks at its generation boundary, then join
+  the workers; evaluations already queued finish first, so this takes at most about one generation.
+- **Members:** `ens_get_member_count`, `ens_get_member_fitness`, `ens_export_member_antimony` (header with
+  `rng.seed`, slot, attempt, data version, fitness and the start time) and `ens_simulate_member` (from the first
+  data time and the member's initial values, at times at or after it) read a snapshot of the converged members in
+  slot order.
+- **WebAssembly without pthreads:** one worker, run on the caller's thread inside `ens_wait`.
+
+Not yet (M8): later pushes are stored (the data version goes up) but runs keep fitting the first version, and
+RESUMING slots, `run.resume_max_generations` and `debug.push_at_generation` are unused.
+
+**Scaling (2026-12-16).** `ensemble_bench <model> <library> <size> <threads>...` times one ensemble at several
+thread counts and checks the members are identical. On this development machine (8 hardware threads) R1 with 64
+members from random models took 30.6 s on 1 thread and 17.9 s on 8 (1.7x). That is the machine's limit, not the
+pool's: 8 single-threaded processes run at the same time also took 4.7 times as long as one alone (1.7x the
+throughput). The spec's 10x on 16 cores has to be measured on the reference machine.
+
+**Sanitizers.** CI builds with Clang under ThreadSanitizer and under AddressSanitizer with UndefinedBehaviorSanitizer
+(SUNDIALS included) and runs every test; the ensemble tests cover start, completion, restarts, the failed-run
+limit, `ens_stop` and `ens_destroy` while runs are active. MinGW has neither sanitizer, so these run only in CI.
+
 ## Performance baseline (M1)
 
 `bench_rates` times one evaluation of every reaction rate, which the ODE right-hand side does on each call. The
@@ -439,7 +485,8 @@ ctest --test-dir build -C Debug --output-on-failure
 ```
 
 The build makes a shared library, a static library (used by the unit tests) and the tests. `-DENSGEN_WERROR=ON`
-treats warnings as errors, as CI does.
+treats warnings as errors, as CI does. The library needs the platform's thread library (`Threads::Threads`,
+linked automatically).
 
 WebAssembly, with the Emscripten SDK active:
 

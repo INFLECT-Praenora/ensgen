@@ -150,8 +150,24 @@ int reduce_model(Model& m, double& f, const MutationContext& ctx, const FitnessD
     }
 }
 
+void run_eval_task(EvalTask& t, Integrator& integ, FitnessScratch& scratch) {
+    scratch.stats = SimStats{};
+    t.f = fitness(*t.model, *t.data, integ, *t.options, scratch, t.bound);
+    t.stats = scratch.stats;
+}
+
 RunResult run_single(const MutationContext& ctx, const FitnessData& data, const RunSettings& st, Rng& rng,
                      Integrator& integ, const std::vector<Model>& seeds,
+                     const std::function<void(const GenerationInfo&)>& on_generation) {
+    FitnessScratch scratch;
+    const Evaluator serial = [&](std::vector<EvalTask>& tasks) {
+        for (auto& t : tasks) run_eval_task(t, integ, scratch);
+    };
+    return run_single(ctx, data, st, rng, integ, serial, seeds, on_generation);
+}
+
+RunResult run_single(const MutationContext& ctx, const FitnessData& data, const RunSettings& st, Rng& rng,
+                     Integrator& integ, const Evaluator& evaluate_batch, const std::vector<Model>& seeds,
                      const std::function<void(const GenerationInfo&)>& on_generation) {
     const size_t n = static_cast<size_t>(std::max(st.population, 2));
     std::vector<Model> pop;
@@ -169,15 +185,32 @@ RunResult run_single(const MutationContext& ctx, const FitnessData& data, const 
     }
 
     RunResult res;
-    FitnessScratch scratch;
+    SimStats stats;
     std::vector<double> f(n), score(n);
     std::vector<std::vector<std::string>> sigs(n);
-    auto evaluate = [&](size_t i, double bound = std::numeric_limits<double>::infinity()) {
-        f[i] = fitness(pop[i], data, integ, st.fitness, scratch, bound);
-        score[i] = penalized_fitness(f[i], pop[i], data, st.complexity_weight);
-        sigs[i] = signature(pop[i]);
+    // Evaluates the models at `idx` as one batch; results are written back by index.
+    auto evaluate = [&](const std::vector<size_t>& idx, double bound) {
+        std::vector<EvalTask> tasks(idx.size());
+        for (size_t k = 0; k < idx.size(); ++k) {
+            tasks[k].model = &pop[idx[k]];
+            tasks[k].data = &data;
+            tasks[k].options = &st.fitness;
+            tasks[k].bound = bound;
+        }
+        evaluate_batch(tasks);
+        for (size_t k = 0; k < idx.size(); ++k) {
+            const size_t i = idx[k];
+            f[i] = tasks[k].f;
+            score[i] = penalized_fitness(f[i], pop[i], data, st.complexity_weight);
+            sigs[i] = signature(pop[i]);
+            stats.add(tasks[k].stats);
+        }
     };
-    for (size_t i = 0; i < n; ++i) evaluate(i);
+    {
+        std::vector<size_t> all(n);
+        std::iota(all.begin(), all.end(), size_t{0});
+        evaluate(all, std::numeric_limits<double>::infinity());
+    }
 
     std::vector<Niche> niches;
     int next_niche = 0;
@@ -200,8 +233,8 @@ RunResult run_single(const MutationContext& ctx, const FitnessData& data, const 
         size_t live = 0;
         for (const auto& nc : niches) live += nc.removed ? 0 : 1;
         if (on_generation)
-            on_generation(GenerationInfo{gen, f[best], live, removed, distance, scratch.simulations, scratch.steps,
-                                         scratch.rhs_evals});
+            on_generation(GenerationInfo{gen, f[best], live, removed, distance, stats.simulations, stats.steps,
+                                         stats.rhs_evals});
         // Adaptive threshold (not in the spec): steer the niche count toward the target for the next generation.
         if (st.speciation && st.target_niches > 0) {
             const size_t target = static_cast<size_t>(st.target_niches);
@@ -210,8 +243,9 @@ RunResult run_single(const MutationContext& ctx, const FitnessData& data, const 
             distance = std::min(std::max(distance, st.threshold_step), 2.0);
         }
 
-        const bool over_budget = st.max_rhs_evals > 0 && scratch.rhs_evals > st.max_rhs_evals;
-        if (f[best] < st.threshold || gen >= st.max_generations || over_budget) {
+        const bool over_budget = st.max_rhs_evals > 0 && stats.rhs_evals > st.max_rhs_evals;
+        const bool stopped = st.stop && st.stop->load(std::memory_order_relaxed);
+        if (f[best] < st.threshold || gen >= st.max_generations || over_budget || stopped) {
             // Converged: of the models below the threshold, the member is the one selection prefers (lowest
             // penalized score), so with a size penalty the simplest model that fits wins. Without a penalty
             // that is the model with the lowest F.
@@ -224,12 +258,13 @@ RunResult run_single(const MutationContext& ctx, const FitnessData& data, const 
             res.generations = gen;
             res.converged = f[best] < st.threshold;
             res.work_limit = !res.converged && over_budget;
-            res.simulations = scratch.simulations;
-            res.sim_steps = scratch.steps;
-            res.rhs_evals = scratch.rhs_evals;
-            res.max_ok_rhs = scratch.max_ok_rhs;
-            res.failed_work = scratch.failed_work;
-            if (res.converged && st.reduce) {
+            res.stopped = !res.converged && !over_budget && stopped && gen < st.max_generations;
+            res.simulations = stats.simulations;
+            res.sim_steps = stats.steps;
+            res.rhs_evals = stats.rhs_evals;
+            res.max_ok_rhs = stats.max_ok_rhs;
+            res.failed_work = stats.failed_work;
+            if (res.converged && st.reduce && !stopped) {
                 res.reactions_before_reduce = res.best.reactions.size();
                 reduce_model(res.best, res.fitness, ctx, data, integ, st.fitness, st.threshold);
             }
@@ -292,8 +327,10 @@ RunResult run_single(const MutationContext& ctx, const FitnessData& data, const 
         f = std::move(nf);
         score = std::move(ns);
         sigs = std::move(nsig);
+        std::vector<size_t> todo;
         for (size_t i = 0; i < n; ++i)
-            if (fresh[i]) evaluate(i, bound);
+            if (fresh[i]) todo.push_back(i);
+        evaluate(todo, bound);
     }
 }
 

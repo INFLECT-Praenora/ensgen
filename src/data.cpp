@@ -156,11 +156,11 @@ int simulate_data(const Model& m, const FitnessData& fd, Integrator& integ, cons
         for (size_t i = 0; i < n; ++i)
             if (!std::isnan(fd.first[i])) s.y0[static_cast<size_t>(s.index[i])] = fd.first[i];
     SimResult r = integ.simulate(m, s.y0, fd.t0, fd.times, s.out, opt.sim, on_output);
-    ++s.simulations;
-    s.steps += r.steps;
-    s.rhs_evals += r.rhs_evals;
-    if (r.ok()) s.max_ok_rhs = std::max(s.max_ok_rhs, r.rhs_evals);
-    if (r.status == SimStatus::StepLimit) ++s.failed_work;
+    ++s.stats.simulations;
+    s.stats.steps += r.steps;
+    s.stats.rhs_evals += r.rhs_evals;
+    if (r.ok()) s.stats.max_ok_rhs = std::max(s.stats.max_ok_rhs, r.rhs_evals);
+    if (r.status == SimStatus::StepLimit) ++s.stats.failed_work;
     return r.ok() ? 0 : r.status == SimStatus::Stopped ? 1 : 2;
 }
 

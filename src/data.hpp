@@ -79,14 +79,25 @@ struct FitnessOptions {
 // simulation fails or the model lacks an observed species. With observed_from_data, each observed species
 // starts at its value at the first data time (the model's own initial value if that point is missing).
 // `scratch` is reused between calls to avoid allocation.
-struct FitnessScratch {
-    std::vector<double> y0, out;
-    std::vector<int> index;
-    long simulations = 0;  // simulations run with this scratch (statistics)
-    long steps = 0;        // CVODE steps they took in all
+// Work statistics of simulations (not used by the algorithm; reported by runs and evolve_trial).
+struct SimStats {
+    long simulations = 0;     // simulations run
+    long steps = 0;           // CVODE steps they took in all
     long long rhs_evals = 0;  // and right-hand-side evaluations
     long max_ok_rhs = 0;      // most right-hand-side evaluations one successful simulation took
     long failed_work = 0;     // simulations that failed on integrator.max_steps or max_rhs_evals
+    void add(const SimStats& o) {
+        simulations += o.simulations;
+        steps += o.steps;
+        rhs_evals += o.rhs_evals;
+        max_ok_rhs = max_ok_rhs > o.max_ok_rhs ? max_ok_rhs : o.max_ok_rhs;
+        failed_work += o.failed_work;
+    }
+};
+struct FitnessScratch {
+    std::vector<double> y0, out;
+    std::vector<int> index;
+    SimStats stats;  // of the simulations run with this scratch
 };
 // With a finite `bound`, the simulation stops as soon as the residuals summed so far already give F > bound, and the
 // partial F (a lower bound on F, itself > bound) is returned: the model is known to be worse than the bound.

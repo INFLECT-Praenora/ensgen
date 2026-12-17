@@ -277,14 +277,7 @@ TEST_CASE("C API: observed species, data request, push") {
     CHECK(req.t_end == 48);
     CHECK(req.n_points == 7);
 
-    REQUIRE(ens_push_data(h, &ts) == ENS_OK);
-    ens_status st{};
-    REQUIRE(ens_get_status(h, &st) == ENS_OK);
-    CHECK(st.data_version == 1);
-    REQUIRE(ens_push_data(h, &ts) == ENS_OK);
-    REQUIRE(ens_get_status(h, &st) == ENS_OK);
-    CHECK(st.data_version == 2);
-
+    // Pushes that fail change nothing (checked before the run starts, which the first good push does).
     const char* unknown[] = {"A_cell", "C_cell"};
     ens_timeseries bad{2, unknown, 3, t, v, nullptr, nullptr};
     CHECK(ens_push_data(h, &bad) == ENS_ERR_ARG);
@@ -294,6 +287,22 @@ TEST_CASE("C API: observed species, data request, push") {
     ens_timeseries zero{2, both, 0, t, v, nullptr, nullptr};
     CHECK(ens_push_data(h, &zero) == ENS_ERR_ARG);
     CHECK(ens_push_data(h, nullptr) == ENS_ERR_ARG);
+    ens_status st{};
+    REQUIRE(ens_get_status(h, &st) == ENS_OK);
+    CHECK(st.data_version == 0);
+
+    REQUIRE(ens_add_compartment(h, "cell", 1.0) == ENS_OK);
+    REQUIRE(ens_load_process_library(h, ENSGEN_TEST_DATADIR "/bianconi2012_pool.ant") == ENS_OK);
+    REQUIRE(ens_set_int(h, "ensemble.size", 1) == ENS_OK);
+    REQUIRE(ens_set_int(h, "threads", 1) == ENS_OK);
+    REQUIRE(ens_push_data(h, &ts) == ENS_OK);
+    REQUIRE(ens_get_status(h, &st) == ENS_OK);
+    CHECK(st.data_version == 1);
+    CHECK(st.state != ENS_CONFIGURING);
+    REQUIRE(ens_push_data(h, &ts) == ENS_OK);  // stored; re-scoring the ensemble is M8
+    REQUIRE(ens_get_status(h, &st) == ENS_OK);
+    CHECK(st.data_version == 2);
+    CHECK(ens_push_data(h, &bad) == ENS_ERR_ARG);
     REQUIRE(ens_get_status(h, &st) == ENS_OK);
     CHECK(st.data_version == 2);
     ens_destroy(h);
