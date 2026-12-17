@@ -248,6 +248,9 @@ TEST_CASE("deterministic pushes (debug.push_at_generation) give identical ensemb
     CHECK(results[2] == results[0]);
 }
 
+// Needs a second thread: WebAssembly without pthreads has none, and there ens_wait runs the work on the caller's
+// thread until the ensemble completes or stops, so neither a timeout nor a concurrent ens_stop can interrupt it.
+#if !defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__)
 TEST_CASE("pushes from a second host thread while runs are going") {
     std::vector<double> t, base;
     r1_data(1.0, &t, &base);
@@ -292,3 +295,5 @@ TEST_CASE("pushes from a second host thread while runs are going") {
     }
     ens_destroy(h);
 }
+
+#endif

@@ -42,7 +42,8 @@ int main(void) {
     (void)req;
     (void)ts;
 
-    check(ens_version() != NULL && ens_version()[0] != '\0', "ens_version");
+    check(ens_version() != NULL && strcmp(ens_version(), ENSGEN_VERSION_STRING) == 0,
+          "ens_version matches the header's ENSGEN_VERSION_STRING");
     h = ens_create();
     check(h != NULL, "ens_create");
     if (!h) return 1;

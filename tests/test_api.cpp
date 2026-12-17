@@ -9,6 +9,10 @@
 
 TEST_CASE("version and create/destroy") {
     CHECK(std::string(ens_version()) == ensgen::kVersion);
+    CHECK(std::string(ens_version()) == ENSGEN_VERSION_STRING);
+    CHECK(std::string(ENSGEN_VERSION_STRING) == std::to_string(ENSGEN_VERSION_MAJOR) + "." +
+                                                  std::to_string(ENSGEN_VERSION_MINOR) + "." +
+                                                  std::to_string(ENSGEN_VERSION_PATCH));
     ens_handle* h = ens_create();
     REQUIRE(h != nullptr);
     CHECK(std::string(ens_last_error(h)).empty());

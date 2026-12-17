@@ -30,6 +30,7 @@ target_include_directories(ensgen_tests PRIVATE
 target_link_libraries(ensgen_tests PRIVATE ensgen_static)
 target_compile_definitions(ensgen_tests PRIVATE ENSGEN_TEST_TMPDIR="${CMAKE_CURRENT_BINARY_DIR}"
   ENSGEN_TEST_DATADIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+  ENSGEN_DOCS_DIR="${PROJECT_SOURCE_DIR}/docs"
   # Include the standard headers instead of forward-declaring std types (newer MSVC rejects the latter).
   DOCTEST_CONFIG_USE_STD_HEADERS)
 find_package(Threads REQUIRED)
@@ -52,6 +53,10 @@ else()
 endif()
 ensgen_warnings(c_abi_check)
 add_test(NAME c_abi_check COMMAND c_abi_check)
+
+# M10: every function and type of the header is documented in docs/api.md.
+add_test(NAME api_docs COMMAND ${CMAKE_COMMAND} -DHEADER=${PROJECT_SOURCE_DIR}/include/ensgen.h
+  -DDOC=${PROJECT_SOURCE_DIR}/docs/api.md -P ${CMAKE_CURRENT_SOURCE_DIR}/check_api_docs.cmake)
 
 # M1 microbenchmark: rate evaluation of BIOMD0000000427. Prints timings; meaningful in an optimized build.
 add_executable(bench_rates bench_rates.cpp)

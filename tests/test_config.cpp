@@ -2,6 +2,9 @@
 #include "doctest.h"
 #include "ensgen.h"
 
+#include "config.hpp"
+
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -368,4 +371,34 @@ TEST_CASE("config file: missing file returns ENS_ERR_IO") {
     Handle h;
     CHECK(ens_load_config(h, "this/file/does/not/exist.cfg") == ENS_ERR_IO);
     CHECK(error_mentions(h, "exist.cfg"));
+}
+
+// M10: docs/api.md's key table lists exactly the library's keys, each once (the test-only debug.push_at_generation is described
+// below the table instead).
+TEST_CASE("every configuration key is documented in docs/api.md") {
+    std::ifstream f(std::string(ENSGEN_DOCS_DIR) + "/api.md", std::ios::binary);
+    REQUIRE(f.good());
+    std::vector<std::string> documented;
+    std::string line;
+    while (std::getline(f, line)) {
+        // Rows of the key table: "| `key` | int|double|bool|string | ...".
+        if (line.rfind("| `", 0) != 0) continue;
+        const size_t end = line.find('`', 3);
+        if (end == std::string::npos) continue;
+        const std::string rest = line.substr(end + 1);
+        bool typed = false;
+        for (const char* t : {" | int |", " | double |", " | bool |", " | string |"})
+            typed = typed || rest.rfind(t, 0) == 0;
+        if (typed) documented.push_back(line.substr(3, end - 3));
+    }
+    for (const auto& k : ensgen::key_table()) {
+        const std::string name = k.name;
+        if (name == "debug.push_at_generation") continue;
+        INFO("key: " << name);
+        CHECK(std::count(documented.begin(), documented.end(), name) == 1);
+    }
+    for (const auto& name : documented) {
+        INFO("documented key: " << name);
+        CHECK(ensgen::find_key(name) != nullptr);
+    }
 }

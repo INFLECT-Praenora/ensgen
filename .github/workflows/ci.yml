@@ -27,6 +27,18 @@ jobs:
         run: cmake --build build --config Debug --parallel
       - name: Test
         run: ctest --test-dir build -C Debug --output-on-failure
+      # M10: install the library, then build and run the example host and the C ABI check against the installed
+      # copy, as a host project would (find_package(ensgen)).
+      - name: Install
+        shell: bash
+        run: cmake --install build --config Debug --prefix "${GITHUB_WORKSPACE//\\//}/inst"
+      - name: Example host and C ABI check against the installed library
+        shell: bash
+        run: |
+          if [ -n "${{ matrix.cc }}" ]; then export CC=${{ matrix.cc }} CXX=${{ matrix.cxx }}; fi
+          cmake -S examples -B build-examples -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH="${GITHUB_WORKSPACE//\\//}/inst"
+          cmake --build build-examples --config Debug
+          ctest --test-dir build-examples -C Debug --output-on-failure
 
   # M7: the worker pool and run control under ThreadSanitizer, and leaks and memory errors (ens_stop,
   # ens_destroy) under AddressSanitizer. SUNDIALS is built with the same flags.

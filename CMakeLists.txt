@@ -1,5 +1,17 @@
 cmake_minimum_required(VERSION 3.20)
-project(ensgen VERSION 0.0.1 LANGUAGES C CXX)
+# The version is set once, in the public header (ENSGEN_VERSION_MAJOR/MINOR/PATCH).
+file(STRINGS ${CMAKE_CURRENT_LIST_DIR}/include/ensgen.h _ensgen_version_lines
+  REGEX "^#define ENSGEN_VERSION_(MAJOR|MINOR|PATCH) [0-9]+$")
+foreach(_part MAJOR MINOR PATCH)
+  string(REGEX MATCH "ENSGEN_VERSION_${_part} ([0-9]+)" _m "${_ensgen_version_lines}")
+  if(NOT _m)
+    message(FATAL_ERROR "ENSGEN_VERSION_${_part} not found in include/ensgen.h")
+  endif()
+  set(_ensgen_version_${_part} ${CMAKE_MATCH_1})
+endforeach()
+project(ensgen
+  VERSION ${_ensgen_version_MAJOR}.${_ensgen_version_MINOR}.${_ensgen_version_PATCH}
+  LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -94,11 +106,12 @@ function(ensgen_warnings target)
 endfunction()
 
 find_package(Threads REQUIRED)
+include(GNUInstallDirs)
 
 function(ensgen_library target kind)
   add_library(${target} ${kind} ${ENSGEN_SOURCES})
   target_include_directories(${target}
-    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
+    PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_BINARY_DIR}/generated)
   target_link_libraries(${target} PRIVATE ${ENSGEN_SUNDIALS_LIBS})
   # The worker pool (spec section 11). PUBLIC: a static library's users must link the thread library too.
@@ -124,7 +137,41 @@ if(ENSGEN_BUILD_SHARED)
   set_target_properties(ensgen PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR})
 endif()
 
+# ensgen::ensgen is what a host links, in this build tree as after find_package(ensgen): the shared library, or
+# the static one where there is none (WebAssembly).
+if(TARGET ensgen)
+  add_library(ensgen::ensgen ALIAS ensgen)
+else()
+  add_library(ensgen::ensgen ALIAS ensgen_static)
+endif()
+
+# --- Install (M10): the shared library, the header, a CMake package and the API reference -----------------------
+# `cmake --install build --prefix <dir>` gives <dir>/include/ensgen.h, the library (bin/ensgen.dll and
+# lib/ensgen.lib on Windows, lib/libensgen.so.1 or lib/libensgen.1.dylib elsewhere) and
+# lib/cmake/ensgen/ensgenConfig.cmake, so a host does find_package(ensgen) and links ensgen::ensgen.
+# The static library is not installed: it would need SUNDIALS installed with it.
+if(TARGET ensgen)
+  include(CMakePackageConfigHelpers)
+  set(ENSGEN_INSTALL_CMAKEDIR ${CMAKE_INSTALL_LIBDIR}/cmake/ensgen)
+  install(TARGETS ensgen EXPORT ensgenTargets
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+  install(FILES include/ensgen.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+  install(EXPORT ensgenTargets NAMESPACE ensgen:: DESTINATION ${ENSGEN_INSTALL_CMAKEDIR})
+  configure_package_config_file(cmake/ensgenConfig.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/ensgenConfig.cmake
+    INSTALL_DESTINATION ${ENSGEN_INSTALL_CMAKEDIR})
+  # Same major version = compatible: the C ABI only grows within a major version.
+  write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/ensgenConfigVersion.cmake
+    COMPATIBILITY SameMajorVersion)
+  install(FILES ${CMAKE_CURRENT_BINARY_DIR}/ensgenConfig.cmake ${CMAKE_CURRENT_BINARY_DIR}/ensgenConfigVersion.cmake
+    DESTINATION ${ENSGEN_INSTALL_CMAKEDIR})
+  install(FILES docs/api.md README.md LICENSE DESTINATION ${CMAKE_INSTALL_DOCDIR})
+  install(DIRECTORY examples/ DESTINATION ${CMAKE_INSTALL_DOCDIR}/examples)
+endif()
+
 if(ENSGEN_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)
+  add_subdirectory(examples)
 endif()

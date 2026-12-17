@@ -1,0 +1,71 @@
+name: Release
+
+# M10: pushing a tag vMAJOR.MINOR.PATCH builds the library on the three platforms, tests it (unit tests, then the
+# example host and the C ABI check against the installed copy), and attaches one package per platform to a GitHub
+# release for that tag. The tag must match ENSGEN_VERSION_STRING in include/ensgen.h.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    name: Package ${{ matrix.name }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { name: linux-x86_64,   os: ubuntu-latest,  archive: tar.gz }
+          - { name: macos-arm64,    os: macos-latest,   archive: tar.gz }
+          - { name: windows-x86_64, os: windows-latest, archive: zip }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the tag against the header version
+        shell: bash
+        run: |
+          v=$(sed -n 's/^#define ENSGEN_VERSION_STRING "\(.*\)"$/\1/p' include/ensgen.h)
+          if [ "v$v" != "${GITHUB_REF_NAME}" ]; then
+            echo "tag ${GITHUB_REF_NAME} doesn't match ENSGEN_VERSION_STRING $v"; exit 1
+          fi
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DENSGEN_WERROR=ON
+          cmake --build build --config Release --parallel
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Install and test the installed library
+        shell: bash
+        run: |
+          root="${GITHUB_WORKSPACE//\\//}"
+          pkg="ensgen-${GITHUB_REF_NAME#v}-${{ matrix.name }}"
+          echo "PKG=$pkg" >> "$GITHUB_ENV"
+          cmake --install build --config Release --prefix "$root/$pkg"
+          cmake -S examples -B build-examples -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$root/$pkg"
+          cmake --build build-examples --config Release
+          ctest --test-dir build-examples -C Release --output-on-failure
+      - name: Archive
+        shell: bash
+        run: |
+          if [ "${{ matrix.archive }}" = zip ]; then 7z a "$PKG.zip" "$PKG"; else tar czf "$PKG.tar.gz" "$PKG"; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PKG }}
+          path: ${{ env.PKG }}.${{ matrix.archive }}
+
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" dist/*
+          --repo "$GITHUB_REPOSITORY" --title "EnsGen ${GITHUB_REF_NAME#v}" --generate-notes

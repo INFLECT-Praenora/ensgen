@@ -16,6 +16,13 @@
 
 #include <stdint.h>
 
+/* Version of this header. ens_version() returns the library's version as "MAJOR.MINOR.PATCH"; a host can compare
+ * it with ENSGEN_VERSION_STRING to detect a header/library mismatch. CMake reads the version from these lines. */
+#define ENSGEN_VERSION_MAJOR 1
+#define ENSGEN_VERSION_MINOR 0
+#define ENSGEN_VERSION_PATCH 0
+#define ENSGEN_VERSION_STRING "1.0.0"
+
 /* Symbol visibility. Define ENSGEN_STATIC when linking the static library. */
 #if defined(ENSGEN_STATIC)
 #  define ENSGEN_API

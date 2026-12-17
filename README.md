@@ -4,6 +4,9 @@ EnsGen is an evolutionary ensemble generator: a C++17 library with a C API that 
 fitted to time-series data. It builds models from a process library, a file of reaction processes made by
 [plbuild](https://github.com/INFLECT-Praenora/plbuild). EnsGen depends only on that file, not on plbuild itself.
 
+**Using EnsGen from a program:** see [docs/api.md](docs/api.md), the C API reference, and
+[examples/host.c](examples/host.c), an example host program.
+
 The specification is `EnsGen Evolutionary Ensemble Generator Library — Specification.md` in
 [INFLECT-Praenora/EnsembleEvolutionary_Spec](https://github.com/INFLECT-Praenora/EnsembleEvolutionary_Spec). The spec
 changes as we learn what works.
@@ -19,10 +22,10 @@ changes as we learn what works.
 | M4 | Data store and fitness | done |
 | M5 | Mutation operators and a single run | done |
 | M6 | Speciation, full run (the spec's optional Levenberg–Marquardt dropped 2026-12-03) | done: R2 throughput confirmed on the reference machine on 2026-12-17, 19.8 and 18.2 s per usable model on the two seed sets, 48/48 converged (target 20 s; see below) |
-| M7 | Ensemble manager and threading | done except two checks this machine can't run: the 10x scaling on 16 cores and the ThreadSanitizer/AddressSanitizer jobs (added to CI, see below) |
-| M8 | Streaming data and the two-threshold lifecycle | done; ThreadSanitizer on the streaming tests runs in CI only |
+| M7 | Ensemble manager and threading | done except the 10x scaling on 16 cores, which needs a 16-core machine (the i7-9700 has 8); ThreadSanitizer and AddressSanitizer pass in CI since 2026-12-17 |
+| M8 | Streaming data and the two-threshold lifecycle | done; ThreadSanitizer passes on the streaming tests in CI (2026-12-17) |
 | M9 | Test harness, reference problems, forecast evaluation | in progress: harness done and R1-R5 run, each reproduced exactly with `--repeat 2`; R1 calibration met; R3 not met (0.64, members stop at their first barely fitting model; see below) |
-| M10 | Integration release and WebAssembly build | not started |
+| M10 | Integration release and WebAssembly build | in progress: version 1.0.0, install with CMake package, API reference, example host, release workflow; the CI and the tagged release are still to come (see below) |
 
 Every API function is implemented.
 
@@ -486,6 +489,7 @@ throughput). The spec's 10x on 16 cores has to be measured on the reference mach
 **Sanitizers.** CI builds with Clang under ThreadSanitizer and under AddressSanitizer with UndefinedBehaviorSanitizer
 (SUNDIALS included) and runs every test; the ensemble tests cover start, completion, restarts, the failed-run
 limit, `ens_stop` and `ens_destroy` while runs are active. MinGW has neither sanitizer, so these run only in CI.
+Both first ran on 2026-12-17 (before that, every Clang job stopped at a compile error; see M10) and pass.
 
 ## Test harness (M9, in progress)
 
@@ -567,6 +571,39 @@ for some generations after it first crosses the threshold, or take the best mode
 first. The R2, R4 and R5 scenarios need expected ranges once that is settled. `-DENSGEN_SCENARIOS=ON` registers R1-R5
 in CTest, and R3 fails there.
 
+## Integration release (M10, in progress)
+
+- **Version.** 1.0.0, set once in `include/ensgen.h` (`ENSGEN_VERSION_MAJOR/MINOR/PATCH/STRING`); CMake reads it
+  from there, and `ens_version()` returns it (unit test and C ABI check compare the two). The shared library's
+  soname is `libensgen.so.1` (`libensgen.1.dylib`). Within major version 1 the ABI only grows.
+- **Install.** `cmake --install` puts the header, the shared library, a CMake package (`find_package(ensgen)`,
+  target `ensgen::ensgen`, compatible within the major version) and the API reference, README and example in
+  `share/doc/ensgen`. SUNDIALS is linked into the library and not installed; the static library isn't installed.
+- **API reference.** [docs/api.md](docs/api.md): every function and type, status codes, states, and the
+  configuration keys with their actual defaults and ranges. Two tests keep it in step: `api_docs` (CTest) fails if
+  a function or type of the header has no section or a section names something not in the header, and a unit test
+  fails if the key table differs from the library's keys.
+- **Example host.** [examples/host.c](examples/host.c), in C: configure, push data in two parts (the second
+  re-scores the members), poll the status while waiting, read fitness, export a member, and forecast past the data.
+  It runs as the test `example_host` in every build (0.1 s here) and, in CI, against the installed library on
+  Linux, macOS and Windows, with the C ABI check (`examples/CMakeLists.txt` builds both from `find_package`).
+- **Release.** `.github/workflows/release.yml`: pushing tag `v1.0.0` builds and tests on the three platforms, tests
+  the installed library, and attaches `ensgen-1.0.0-<platform>` packages to a GitHub release. It fails if the tag
+  doesn't match the header's version.
+- **Fixed on the way:** `api.cpp` declared C++ helpers inside its `extern "C"` block. Clang
+  (`-Wreturn-type-c-linkage`) and MSVC (C4190) reject this with warnings as errors, and GCC doesn't warn, so CI
+  failed on every job except Linux GCC from M7 on, including the sanitizer jobs, which never reached their tests.
+  Since the fix (`m9`, 2026-12-17) ThreadSanitizer and AddressSanitizer pass.
+
+- **WebAssembly without pthreads:** `ens_wait` runs the work on the caller's thread until the ensemble is complete
+  or stopped, ignoring its timeout (documented in the API reference). The two tests that need a second thread (stop
+  while running; push from another thread) are now skipped there, as the per-thread error tests already were. Before
+  this, the stop test waited on an ensemble that can't converge and the Emscripten job hung under Node.js. Honoring
+  the timeout without threads would mean pausing a run inside its generation loop and resuming it on the next
+  `ens_wait`; not done.
+
+Still to do: CI green on all jobs including Emscripten (unit tests under Node.js); the tagged release.
+
 ## Performance baseline (M1)
 
 `bench_rates` times one evaluation of every reaction rate, which the ODE right-hand side does on each call. The
@@ -591,9 +628,20 @@ cmake --build build --config Debug
 ctest --test-dir build -C Debug --output-on-failure
 ```
 
-The build makes a shared library, a static library (used by the unit tests) and the tests. `-DENSGEN_WERROR=ON`
-treats warnings as errors, as CI does. The library needs the platform's thread library (`Threads::Threads`,
-linked automatically).
+The build makes a shared library, a static library (used by the unit tests), the tests and the example host.
+`-DENSGEN_WERROR=ON` treats warnings as errors, as CI does; `-DENSGEN_BUILD_TESTS=OFF` builds the libraries only. The
+library needs the platform's thread library (`Threads::Threads`, linked automatically).
+
+Install, then build the example host and the C ABI check against the installed library, as CI does:
+
+```
+cmake --install build --config Debug --prefix <prefix>
+cmake -S examples -B build-examples -DCMAKE_PREFIX_PATH=<prefix>
+cmake --build build-examples --config Debug
+ctest --test-dir build-examples -C Debug --output-on-failure
+```
+
+A host project uses `find_package(ensgen 1)` and links `ensgen::ensgen`; see [docs/api.md](docs/api.md).
 
 WebAssembly, with the Emscripten SDK active:
 

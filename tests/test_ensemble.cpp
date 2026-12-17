@@ -243,6 +243,9 @@ TEST_CASE("a restarted run uses the next attempt number") {
     ens_destroy(h);
 }
 
+// Needs a second thread: WebAssembly without pthreads has none, and there ens_wait runs the work on the caller's
+// thread until the ensemble completes or stops, so neither a timeout nor a concurrent ens_stop can interrupt it.
+#if !defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__)
 TEST_CASE("ens_stop and ens_destroy end a running ensemble promptly") {
     const Series s = r1_series();
     for (bool stop_first : {true, false}) {
@@ -268,6 +271,8 @@ TEST_CASE("ens_stop and ens_destroy end a running ensemble promptly") {
         CHECK(secs < 5.0);
     }
 }
+
+#endif
 
 TEST_CASE("the first push checks the configuration; an error leaves the handle configurable") {
     const Series s = r1_series();
