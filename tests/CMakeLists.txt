@@ -88,6 +88,10 @@ add_executable(ensgen_harness harness/harness.cpp)
 target_include_directories(ensgen_harness PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(ensgen_harness PRIVATE ensgen_static)
 ensgen_warnings(ensgen_harness)
+if(EMSCRIPTEN)
+  # Node.js: the harness reads scenario files and writes its reports to the real file system.
+  target_link_options(ensgen_harness PRIVATE -sNODERAWFS=1 -sALLOW_MEMORY_GROWTH=1)
+endif()
 file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/scenarios)
 add_test(NAME harness_smoke COMMAND ensgen_harness ${CMAKE_CURRENT_SOURCE_DIR}/scenarios/smoke.scn
          --out ${CMAKE_CURRENT_BINARY_DIR}/scenarios --repeat 2 --threads 2)
