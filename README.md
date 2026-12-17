@@ -18,10 +18,10 @@ changes as we learn what works.
 | M3 | ODE engine (CVODE), Antimony export | done |
 | M4 | Data store and fitness | done |
 | M5 | Mutation operators and a single run | done |
-| M6 | Speciation, full run (the spec's optional Levenberg–Marquardt dropped 2026-12-03) | done except R2 throughput, not confirmed on the reference machine: 17.9-19.5 s per usable model with `mutate.param.scale` 0.1 (target 20 s; see below) |
+| M6 | Speciation, full run (the spec's optional Levenberg–Marquardt dropped 2026-12-03) | done: R2 throughput confirmed on the reference machine on 2026-12-17, 19.8 and 18.2 s per usable model on the two seed sets, 48/48 converged (target 20 s; see below) |
 | M7 | Ensemble manager and threading | done except two checks this machine can't run: the 10x scaling on 16 cores and the ThreadSanitizer/AddressSanitizer jobs (added to CI, see below) |
 | M8 | Streaming data and the two-threshold lifecycle | done; ThreadSanitizer on the streaming tests runs in CI only |
-| M9 | Test harness, reference problems, forecast evaluation | in progress: harness and R1-R5 scenarios written; R1 calibration met, R3 not yet confirmed (see below) |
+| M9 | Test harness, reference problems, forecast evaluation | in progress: harness done and R1-R5 run, each reproduced exactly with `--repeat 2`; R1 calibration met; R3 not met (0.64, members stop at their first barely fitting model; see below) |
 | M10 | Integration release and WebAssembly build | not started |
 
 Every API function is implemented.
@@ -402,7 +402,9 @@ and steadily over thousands of generations, so parameter tuning, not structure, 
 Only 0.1 was under 20 s on both seed sets, so it is now the default. A check on another machine (2026-12-17, 24 runs
 each, run times inflated by builds running alongside, so only convergence is comparable) showed no regression at 0.1:
 R1 23/24, R3 24/24, R4 curated only 24/24, R4 curated + templates 24/24, R5 24/24 (0.2: R1 24/24, R3 24/24, R4 curated
-only 23/24). R2's time at 0.1 hasn't been re-measured on the reference machine with the final code.
+only 23/24). **Re-measured with the final code (2026-12-17, i7-9700, MSVC 2022 Release, same setup):** R2 19.8 s per usable
+model on seeds 1000...6000 and 18.2 s on 1500...6500, 24/24 converged in each, so the 20 s target is met. None of
+the 48 has the true topology.
 
 **Runaway runs (2026-12-16).** One R2 run (`--param-scale 0.025 --seed 5000`) used a core for 17.8 hours without
 finishing. Stack samples showed a single CVode call that never returned: on a stiff model CVODE kept retrying the
@@ -504,7 +506,7 @@ pushes of points 0-10 and 11-20 @gen 100) and `smoke.scn`, which CTest runs on e
 The predictive distribution for a held-out observation is the members' trajectories, each with the known
 observation noise; coverage counts how often the noisy observation falls in its 10-90% interval.
 
-Results so far (2026-12-16, this development machine, 20 members per repeat):
+Results on 2026-12-16 (development machine, MinGW, 20 members per repeat):
 
 | Scenario | Settings | Coverage 80% | Topology Jaccard | Notes |
 | --- | --- | --- | --- | --- |
@@ -523,8 +525,47 @@ noise they follow it. (2) Noisy data of a species near zero can start negative; 
 the species at 0 instead of failing every simulation (`prepare_fitness`). (3) Some members blow up past the fitted
 data; the evaluator counts them as failed forecasts and leaves them out of the predictive distribution.
 
-Still to do for M9: R3 with 5 repeats under the new settings; R2 rerun; `--repeat 2` on every scenario; then the
-expected-coverage checks in CTest.
+**Every scenario with the committed `.scn` files (2026-12-17, i7-9700, Windows, MSVC 2022 Release,
+`--repeat 2`).** All five reports were identical between the two runs. R2 has 1 repeat of 10 members; the others
+have 5 repeats of 20 members.
+
+| Scenario | Coverage 80% | Truth inside the members' spread | Topology Jaccard | Failed forecasts | Wall time per run |
+| --- | --- | --- | --- | --- | --- |
+| R1 | **0.88** (expected 0.7-0.9: met) | | 0.22 | 5 / 100 | 96 s |
+| R2 | 0.75 | 0.11 | 0.06 | 0 / 10 | 60 s |
+| R3 | **0.64** (expected 0.7-0.9: **not met**) | 0.38 | 0.10 | 2 / 100 | 110 s |
+| R4 | 0.95 | 0.94 | 0.87 | 0 / 100 | 2.2 s |
+| R5 | 0.99 | 1.00 | 0.13 | 0 / 100 | 6.4 s |
+
+R4 and R5 cover more than 80%, so their intervals are too wide rather than too narrow. Their scenarios set no
+expected range.
+
+**R3 is not calibrated.** Coverage per repeat was 0.50, 0.80, 0.85, 0.75 and 0.30, and the PIT histogram piles up
+at the low end (36, 29, 13, 11, 4, 4, 3, 0, 0, 0), so the members over-predict. Repeat 4 shows why. Its noise makes
+Cyt look flat over t = 13-20 (observed 3.30, 3.19, 2.62, 2.86, 2.96, 2.90, 2.61, 2.65 against a true 3.06 falling
+to 2.47). Every member follows that plateau and stays near 2.8 to t = 30, while the truth falls to 1.6, so none of
+the 10 held-out Cyt points is covered. The cause is the stopping rule, not the noise alone. On the fitted points
+the true model scores F = 0.67-1.01 in the five repeats, but the members score 1.07-1.10, just under the threshold
+of 1.1. Each run stops at its first model below the threshold, and at convergence selection takes the simplest one
+(`fitness.complexity_weight` 0.01). On R3 that is a model that levels off. Better-fitting models that keep falling
+exist but are never kept. So the ensemble is a set of barely acceptable models, not a sample of all acceptable ones.
+Two quick changes, 5 repeats each, did not remove the bias:
+
+| R3 change | Coverage 80% | Per repeat | Truth inside the spread |
+| --- | --- | --- | --- |
+| none (`r3.scn`) | 0.64 | 0.50 0.80 0.85 0.75 0.30 | 0.38 |
+| `fitness.complexity_weight` 0 | 0.72 | 0.95 0.70 0.90 0.75 0.30 | 0.51 |
+| `fitness.threshold` 1.0 | 0.60 | 0.65 0.80 0.55 0.55 0.45 | 0.49 |
+
+Removing the complexity penalty brings the pooled figure just inside the range, but repeat 4 is still 0.30 and the
+PIT is still skewed, so `r3.scn` is unchanged and R3 stays open. The 2-repeat 0.875 from 2026-12-16 came from the
+MinGW build. Runs are reproducible on one platform but not across compilers, because the math libraries differ in
+the last bits. With MSVC the same two repeats give 0.65.
+
+Still to do for M9: decide how R3's ensemble should represent every acceptable model, for example keep a run going
+for some generations after it first crosses the threshold, or take the best model of that window rather than the
+first. The R2, R4 and R5 scenarios need expected ranges once that is settled. `-DENSGEN_SCENARIOS=ON` registers R1-R5
+in CTest, and R3 fails there.
 
 ## Performance baseline (M1)
 

@@ -377,6 +377,9 @@ int ens_push_data(ens_handle* h, const ens_timeseries* ts) {
     });
 }
 
+}  // extern "C"
+
+// Helpers for the functions below; outside extern "C" because some return C++ types.
 namespace {
 
 // The handle's state follows the ensemble's (the scheduler moves it to COMPLETE or STOPPED).
@@ -407,6 +410,8 @@ std::string fmt17(double v) {
 }
 
 }  // namespace
+
+extern "C" {
 
 int ens_get_status(ens_handle* h, ens_status* out) {
     const char* fn = "ens_get_status";
