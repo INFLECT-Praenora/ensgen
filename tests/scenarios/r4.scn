@@ -1,0 +1,14 @@
+# R4: three-tier cascade from a hand-made curated library only (curated processes and provenance).
+ground_truth    = ../data/models/r4_cascade.ant
+process_library = ../data/r4_curated.ant
+t_end           = 30
+n_points        = 31
+noise_rel_sigma = 0.05
+noise_seed      = 7
+holdout_points  = 10
+push = 0..10
+push = 11..20 @gen 100
+rng.seed        = 1
+timeout_s       = 900
+replicates      = 5
+ensemble.size   = 20

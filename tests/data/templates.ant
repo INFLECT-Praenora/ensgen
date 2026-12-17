@@ -1,0 +1,207 @@
+// The 16 templates of plbuild's library: the template section of bianconi2012_pool.ant (written by plbuild
+// 0.0.1), without its curated processes. The process library of the harness scenarios R1-R3 and R5.
+
+// ============================================================================
+// Templates (16)
+// ============================================================================
+
+// ----------------------------------------------------------------------------
+// Template: X and Y combine into Z (e.g. complex formation)
+// consumes X, Y; produces Z
+//   k = 1, allowed 1e-06 to 1e+07  (association rate constant)
+// ----------------------------------------------------------------------------
+// @process A_BIND
+// @kind anonymous
+J: X + Y => Z; k*X*Y
+k = 1
+// @bounds k 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Template: first-order conversion of X into Y (e.g. activation, differentiation)
+// consumes X; produces Y
+//   k = 1, allowed 1e-06 to 1e+07  (conversion rate constant)
+// ----------------------------------------------------------------------------
+// @process A_CONV
+// @kind anonymous
+J: X => Y; k*X
+k = 1
+// @bounds k 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Template: first-order degradation or clearance of X
+// consumes X
+//   kd = 1, allowed 1e-06 to 1e+07  (degradation rate constant)
+// ----------------------------------------------------------------------------
+// @process A_DEG
+// @kind anonymous
+J: X => ; kd*X
+kd = 1
+// @bounds kd 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Template: two X combine into Y (e.g. receptor dimerisation)
+// consumes 2 X; produces Y
+//   k = 1, allowed 1e-06 to 1e+07  (association rate constant)
+// ----------------------------------------------------------------------------
+// @process A_DIM
+// @kind anonymous
+J: 2 X => Y; k*X^2
+k = 1
+// @bounds k 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Template: exchange of the same entity between compartments a and b
+// consumes X_a; produces X_b
+//   k = 1, allowed 1e-06 to 1e+07  (exchange rate constant)
+// EnsGen binds X_a and X_b to the same entity in two different compartments.
+// ----------------------------------------------------------------------------
+// @process A_EXCH
+// @kind anonymous
+J: X_a => X_b; k*(X_a - X_b)
+k = 1
+// @bounds k 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Template: Y removes X (bimolecular), Y is not used up
+// consumes X; influenced by Y
+//   k = 1, allowed 1e-06 to 1e+07  (removal rate constant)
+// Written X => with Y influencing; the spec writes X + Y => Y, which is the same net change.
+// ----------------------------------------------------------------------------
+// @process A_KILL
+// @kind anonymous
+J: X => ; k*X*Y
+k = 1
+// @bounds k 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Template: logistic proliferation of X up to a capacity Xmax
+// consumes X; produces 2 X
+//   k = 1, allowed 1e-06 to 1e+07  (proliferation rate constant)
+//   Xmax = 1, allowed 1e-06 to 1e+07  (carrying capacity)
+// ----------------------------------------------------------------------------
+// @process A_LOGIST
+// @kind anonymous
+J: X => 2 X; k*X*(1 - X/Xmax)
+k = 1
+Xmax = 1
+// @bounds k 1e-06 1e+07
+// @bounds Xmax 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Template: saturating (Michaelis-Menten) conversion of S into P
+// consumes S; produces P
+//   Vm = 1, allowed 1e-06 to 1e+07  (maximal rate)
+//   Km = 1, allowed 1e-06 to 1e+07  (half-saturation constant)
+// ----------------------------------------------------------------------------
+// @process A_MM
+// @kind anonymous
+J: S => P; Vm*S/(Km + S)
+Vm = 1
+Km = 1
+// @bounds Vm 1e-06 1e+07
+// @bounds Km 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Template: reversible saturating conversion between S and P
+// consumes S; produces P
+//   Vm = 1, allowed 1e-06 to 1e+07  (maximal rate)
+//   Km = 1, allowed 1e-06 to 1e+07  (half-saturation constant for S)
+//   Keq = 1, allowed 1e-06 to 1e+07  (equilibrium constant)
+//   Kmp = 1, allowed 1e-06 to 1e+07  (half-saturation constant for P)
+// ----------------------------------------------------------------------------
+// @process A_MMREV
+// @kind anonymous
+J: S => P; Vm*(S - P/Keq)/(Km*(1 + S/Km + P/Kmp))
+Vm = 1
+Km = 1
+Keq = 1
+Kmp = 1
+// @bounds Vm 1e-06 1e+07
+// @bounds Km 1e-06 1e+07
+// @bounds Keq 1e-06 1e+07
+// @bounds Kmp 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Template: proliferation, X makes more X
+// consumes X; produces 2 X
+//   k = 1, allowed 1e-06 to 1e+07  (proliferation rate constant)
+// ----------------------------------------------------------------------------
+// @process A_PROLIF
+// @kind anonymous
+J: X => 2 X; k*X
+k = 1
+// @bounds k 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Template: reversible first-order conversion between X and Y
+// consumes X; produces Y
+//   k1 = 1, allowed 1e-06 to 1e+07  (forward rate constant)
+//   k2 = 1, allowed 1e-06 to 1e+07  (backward rate constant)
+// ----------------------------------------------------------------------------
+// @process A_REVCONV
+// @kind anonymous
+J: X => Y; k1*X - k2*Y
+k1 = 1
+k2 = 1
+// @bounds k1 1e-06 1e+07
+// @bounds k2 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Template: synthesis of X at a constant rate
+// produces X
+//   k0 = 1, allowed 1e-06 to 1e+07  (synthesis rate)
+// ----------------------------------------------------------------------------
+// @process A_SYN
+// @kind anonymous
+J: => X; k0
+k0 = 1
+// @bounds k0 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Template: directed transport of the same entity from compartment a to b
+// consumes X_a; produces X_b
+//   k = 1, allowed 1e-06 to 1e+07  (transport rate constant)
+// EnsGen binds X_a and X_b to the same entity in two different compartments.
+// ----------------------------------------------------------------------------
+// @process A_TRANS
+// @kind anonymous
+J: X_a => X_b; k*X_a
+k = 1
+// @bounds k 1e-06 1e+07
+
+// ----------------------------------------------------------------------------
+// Multiplier: A activates, with saturation (Hill form)
+// influenced by A
+//   K = 1, allowed 1e-06 to 1e+07  (half-activation constant)
+//   h = 1, allowed 1 to 4  (Hill coefficient)
+// ----------------------------------------------------------------------------
+// @process M_ACT
+// @kind modifier
+J: => ; A^h/(K^h + A^h)
+K = 1
+h = 1
+// @bounds K 1e-06 1e+07
+// @bounds h 1 4
+
+// ----------------------------------------------------------------------------
+// Multiplier: I inhibits (Hill form)
+// influenced by I
+//   K = 1, allowed 1e-06 to 1e+07  (half-inhibition constant)
+//   h = 1, allowed 1 to 4  (Hill coefficient)
+// ----------------------------------------------------------------------------
+// @process M_INH
+// @kind modifier
+J: => ; 1/(1 + (I/K)^h)
+K = 1
+h = 1
+// @bounds K 1e-06 1e+07
+// @bounds h 1 4
+
+// ----------------------------------------------------------------------------
+// Multiplier: the rate is proportional to A (e.g. A is an enzyme)
+// influenced by A
+// ----------------------------------------------------------------------------
+// @process M_LIN
+// @kind modifier
+J: => ; A
+

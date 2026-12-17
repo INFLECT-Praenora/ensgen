@@ -21,7 +21,7 @@ changes as we learn what works.
 | M6 | Speciation, full run (the spec's optional Levenberg–Marquardt dropped 2026-12-03) | done except R2 throughput, not confirmed on the reference machine: 17.9-19.5 s per usable model with `mutate.param.scale` 0.1 (target 20 s; see below) |
 | M7 | Ensemble manager and threading | done except two checks this machine can't run: the 10x scaling on 16 cores and the ThreadSanitizer/AddressSanitizer jobs (added to CI, see below) |
 | M8 | Streaming data and the two-threshold lifecycle | done; ThreadSanitizer on the streaming tests runs in CI only |
-| M9 | Test harness, reference problems, forecast evaluation | not started |
+| M9 | Test harness, reference problems, forecast evaluation | in progress: harness and R1-R5 scenarios written; R1 calibration met, R3 not yet confirmed (see below) |
 | M10 | Integration release and WebAssembly build | not started |
 
 Every API function is implemented.
@@ -484,6 +484,47 @@ throughput). The spec's 10x on 16 cores has to be measured on the reference mach
 **Sanitizers.** CI builds with Clang under ThreadSanitizer and under AddressSanitizer with UndefinedBehaviorSanitizer
 (SUNDIALS included) and runs every test; the ensemble tests cover start, completion, restarts, the failed-run
 limit, `ens_stop` and `ens_destroy` while runs are active. MinGW has neither sanitizer, so these run only in CI.
+
+## Test harness (M9, in progress)
+
+`ensgen_harness SCENARIO [--out DIR] [--repeat N] [--threads N]` (`tests/harness/harness.cpp`; the scenario format
+is described at the top of that file). It simulates the ground truth, adds seeded Gaussian noise, pushes the data
+through the C API on the scenario's schedule (`@gen` pushes use `debug.push_at_generation`), waits, and writes
+`<name>.report.json` (per-member fitness, structural overlap with the truth as Jaccard indices of structure and
+topology with hidden species matched up to renaming, and forecast scores on the held-out points: 80% interval
+coverage, PIT histogram, CRPS), `<name>.trajectories.csv` and `<name>.timings.json`. Timings are kept out of the
+report, so `--repeat 2` checks that a rerun reproduces it exactly. `replicates = N` pools the scores over N noise
+and run seeds. The ensemble is driven only through the C API; the harness links the static library because the
+generator and the evaluator reuse the engine and the model parser (the spec says the shared library only).
+
+Scenarios: `tests/scenarios/r1.scn` ... `r5.scn` (31 points on t = 0..30, 5% noise, the last 10 points held out,
+pushes of points 0-10 and 11-20 @gen 100) and `smoke.scn`, which CTest runs on every build (`harness_smoke`).
+`-DENSGEN_SCENARIOS=ON` registers R1-R5 as CTest tests (label `scenario`; minutes each).
+
+The predictive distribution for a held-out observation is the members' trajectories, each with the known
+observation noise; coverage counts how often the noisy observation falls in its 10-90% interval.
+
+Results so far (2026-12-16, this development machine, 20 members per repeat):
+
+| Scenario | Settings | Coverage 80% | Topology Jaccard | Notes |
+| --- | --- | --- | --- | --- |
+| R1 | defaults, 5 repeats | 0.87 | 0.21 | |
+| R1 | `fitness.rel_sigma` 0.05, `fitness.threshold` 1.1, 5 repeats | 0.89 | 0.20 | now in `r1.scn` |
+| R3 | defaults, 5 repeats | 0.51 | 0.09 | members flatten while Cyt falls |
+| R3 | `rel_sigma` 0.05, threshold 1.5, 5 repeats | 0.46 | 0.09 | |
+| R3 | `rel_sigma` 0.05, threshold 1.1, 2 repeats | 0.875 | | now in `r3.scn`; 5 repeats not finished |
+| R4 | defaults, 5 repeats | 0.95 | 0.87 | |
+| R5 | defaults, 5 repeats | 0.98 | 0.14 | one member's forecast blew up |
+| R2 | defaults, 1 repeat, 10 members | | | 4.3 min; ran before failed forecasts were handled |
+
+Findings: (1) at the default `fitness.rel_sigma` (10% of each species' maximum, twice the noise here) F < 1 accepts
+members that miss R3's Cyt decline inside the fitted window, so the forecast is biased; with sigma matched to the
+noise they follow it. (2) Noisy data of a species near zero can start negative; a negative first value now starts
+the species at 0 instead of failing every simulation (`prepare_fitness`). (3) Some members blow up past the fitted
+data; the evaluator counts them as failed forecasts and leaves them out of the predictive distribution.
+
+Still to do for M9: R3 with 5 repeats under the new settings; R2 rerun; `--repeat 2` on every scenario; then the
+expected-coverage checks in CTest.
 
 ## Performance baseline (M1)
 

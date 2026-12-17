@@ -77,3 +77,21 @@ add_executable(ensemble_bench tools/ensemble_bench.cpp)
 target_include_directories(ensemble_bench PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(ensemble_bench PRIVATE ensgen_static)
 ensgen_warnings(ensemble_bench)
+
+# M9 test harness (spec section 13): runs a scenario end to end through the C API and evaluates the ensemble.
+add_executable(ensgen_harness harness/harness.cpp)
+target_include_directories(ensgen_harness PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(ensgen_harness PRIVATE ensgen_static)
+ensgen_warnings(ensgen_harness)
+file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/scenarios)
+add_test(NAME harness_smoke COMMAND ensgen_harness ${CMAKE_CURRENT_SOURCE_DIR}/scenarios/smoke.scn
+         --out ${CMAKE_CURRENT_BINARY_DIR}/scenarios --repeat 2 --threads 2)
+# The reference scenarios R1-R5 (M9 acceptance) take minutes each: registered only on request, label "scenario".
+option(ENSGEN_SCENARIOS "Register the reference scenarios R1-R5 as tests (slow)" OFF)
+if(ENSGEN_SCENARIOS)
+  foreach(r r1 r2 r3 r4 r5)
+    add_test(NAME scenario_${r} COMMAND ensgen_harness ${CMAKE_CURRENT_SOURCE_DIR}/scenarios/${r}.scn
+             --out ${CMAKE_CURRENT_BINARY_DIR}/scenarios --repeat 2)
+    set_tests_properties(scenario_${r} PROPERTIES LABELS scenario TIMEOUT 7200)
+  endforeach()
+endif()

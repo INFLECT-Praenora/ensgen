@@ -1,0 +1,20 @@
+# R3: blood and tissue, transport both ways, one hidden species (volumes, transport, hidden species).
+ground_truth    = ../data/models/r3_two_compartments.ant
+process_library = ../data/templates.ant
+t_end           = 30
+n_points        = 31
+noise_rel_sigma = 0.05
+noise_seed      = 7
+holdout_points  = 10
+push = 0..10
+push = 11..20 @gen 100
+rng.seed        = 1
+timeout_s       = 900
+replicates      = 5
+ensemble.size   = 20
+# Calibration needs EnsGen's sigma to match the data's noise: at the default (10% of each species' maximum, twice
+# the noise) F < 1 accepted members that miss R3's Cyt decline, and the 80% interval covered 51% of held-out points.
+# With the matched sigma the true model scores F about 1, so the threshold allows a little more.
+fitness.rel_sigma = 0.05
+fitness.threshold = 1.1
+expect_coverage = 0.7 0.9

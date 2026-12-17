@@ -66,7 +66,7 @@ struct FitnessData {
     size_t n_points = 0;          // M
     double t0 = 0;                // simulation start: the first data time
     std::vector<double> times;    // data times
-    std::vector<double> first;    // per observed species: value at the first data time, NaN if missing there
+    std::vector<double> first;    // per observed species: value at the first data time (0 if negative), NaN if missing
 };
 FitnessData prepare_fitness(std::shared_ptr<const DataSet> data, double rel_sigma);
 

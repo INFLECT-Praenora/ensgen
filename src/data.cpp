@@ -132,8 +132,11 @@ FitnessData prepare_fitness(std::shared_ptr<const DataSet> data, double rel_sigm
     fd.t0 = d.times.front();
     fd.times = d.times;
     fd.first.resize(n);
+    // A starting concentration can't be negative: noisy measurements of a species near zero can be, and starting
+    // there would fail every simulation (found with the M9 harness), so a negative first value starts at 0.
     for (size_t i = 0; i < n; ++i)
-        fd.first[i] = d.missing[d.at(0, i)] ? std::numeric_limits<double>::quiet_NaN() : d.values[d.at(0, i)];
+        fd.first[i] = d.missing[d.at(0, i)] ? std::numeric_limits<double>::quiet_NaN()
+                                            : std::max(0.0, d.values[d.at(0, i)]);
     return fd;
 }
 

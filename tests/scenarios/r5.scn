@@ -1,0 +1,14 @@
+# R5: saturating and regulated kinetics, two hidden species (multipliers and Hill parameters).
+ground_truth    = ../data/models/r5_regulated.ant
+process_library = ../data/templates.ant
+t_end           = 30
+n_points        = 31
+noise_rel_sigma = 0.05
+noise_seed      = 7
+holdout_points  = 10
+push = 0..10
+push = 11..20 @gen 100
+rng.seed        = 1
+timeout_s       = 900
+replicates      = 5
+ensemble.size   = 20

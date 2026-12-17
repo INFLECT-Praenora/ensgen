@@ -237,10 +237,22 @@ TEST_CASE("F is +inf when the model lacks an observed species or the simulation 
     REQUIRE(store.push(push({"X_cell", "Z_cell"}, {0, 1}, {3, 1, 2, 1})).ok());
     CHECK(std::isinf(F(m, store)));
 
+    // A failed simulation: a step budget of one step.
+    DataStore one;
+    REQUIRE(one.set_species({"X_cell"}).ok());
+    REQUIRE(one.push(push({"X_cell"}, {0, 1, 2, 3}, {3, 2, 1, 0.5})).ok());
+    FitnessData fd = prepare_fitness(one.current(), 0.1);
+    Integrator integ;
+    FitnessScratch scratch;
+    FitnessOptions o = tight();
+    o.sim.max_steps = 1;
+    CHECK(std::isinf(fitness(m, fd, integ, o, scratch)));
+
+    // A negative first data value no longer fails: the species starts at 0 (noisy data near zero).
     DataStore neg;
     REQUIRE(neg.set_species({"X_cell"}).ok());
-    REQUIRE(neg.push(push({"X_cell"}, {0, 1}, {-1, 1})).ok());  // starts below -10 atol
-    CHECK(std::isinf(F(m, neg)));
+    REQUIRE(neg.push(push({"X_cell"}, {0, 1}, {-1, 1})).ok());
+    CHECK(std::isfinite(F(m, neg)));
 }
 
 TEST_CASE("size penalty is for selection only") {
@@ -306,4 +318,14 @@ TEST_CASE("C API: observed species, data request, push") {
     REQUIRE(ens_get_status(h, &st) == ENS_OK);
     CHECK(st.data_version == 2);
     ens_destroy(h);
+}
+
+TEST_CASE("a negative first data value starts the species at 0") {
+    // Noisy data of a species near zero can be negative; a simulation can't start there.
+    DataStore store;
+    REQUIRE(store.set_species({"A_cell", "B_cell"}).ok());
+    REQUIRE(store.push(Push{{"A_cell", "B_cell"}, {0, 1}, {10, -0.3, 8, 0.5}, {}, {}}).ok());
+    FitnessData fd = prepare_fitness(store.current(), 0.1);
+    CHECK(fd.first[0] == 10);
+    CHECK(fd.first[1] == 0);
 }
