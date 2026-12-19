@@ -133,6 +133,30 @@ TEST_CASE("a run that doesn't converge stops at the generation limit") {
     CHECK(r.generations == 3);
 }
 
+TEST_CASE("run.extra_generations: after first falling below the threshold the run goes on, and the member is no worse") {
+    Model truth = r1_truth();
+    FitnessData fd = prepare_fitness(r1_data(truth), 0.1);
+    auto comps = std::make_shared<const std::vector<Compartment>>(truth.compartments());
+    MutationContext ctx(templates(), comps, {"A_cell", "B_cell", "C_cell"}, 1e-3, 1e3, MutationSettings{});
+    Model seed = truth;
+    seed.param_values[0] *= 1.2;  // fits, but not exactly
+    seed = prepare_seed(seed, ctx);
+    RunSettings s = settings();
+    s.population = 10;
+    s.complexity_weight = 0;  // member = the lowest F below the threshold
+    Integrator integ;
+    Rng r0(Rng::run_seed(1, 0, 0));
+    RunResult first = run_single(ctx, fd, s, r0, integ, {seed});
+    REQUIRE(first.converged);
+    CHECK(first.generations == 0);  // the seed is already below the threshold
+    s.extra_generations = 5;
+    Rng r1(Rng::run_seed(1, 0, 0));
+    RunResult later = run_single(ctx, fd, s, r1, integ, {seed});
+    CHECK(later.converged);
+    CHECK(later.generations == 5);
+    CHECK(later.fitness <= first.fitness);
+}
+
 TEST_CASE("seed models must fit the handle") {
     Model truth = r1_truth();
     auto other = std::make_shared<const std::vector<Compartment>>(std::vector<Compartment>{{"cell", 2.0}});

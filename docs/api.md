@@ -471,6 +471,7 @@ before the first push.
 | `run.resume_max_generations` | int | 10000 | >= 1 | Generation limit of a resumed run (after new data); default: `run.max_generations` |
 | `run.max_rhs_evals` | int | 0 | >= 0 | Right-hand-side evaluations before a run is abandoned like at `run.max_generations`; 0 = no limit |
 | `run.reduce` | bool | false |  | Prune each converged member: remove reactions and regulators while F stays below the threshold |
+| `run.extra_generations` | int | 0 | >= 0 | Generations a run goes on after its best model first falls below the threshold, before it picks its member; 0 = stop at once |
 | `population.size` | int | 50 | >= 2 | Models per run |
 | `init.mode` | string | `random` | `random`, `seed` | `random` (random models from the library) or `seed` (the models given with `ens_add_seed_model`) |
 | `init.reactions` | int | 6 | >= 1 | Reactions per model at random initialization |

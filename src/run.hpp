@@ -36,6 +36,10 @@ struct RunSettings {
     int target_niches = 10;
     double threshold_step = 0.05;      // speciation.threshold_step
     bool reduce = false;               // run.reduce: prune the converged member (reduce_model) before returning it
+    // run.extra_generations (not in the spec): once the best model first falls below the threshold, the run goes on
+    // for this many more generations before it picks its member, so the member need not be a model that only just
+    // fits. 0: stop at the first generation below the threshold.
+    long extra_generations = 0;
     FitnessOptions fitness;            // integrator settings, init.observed_from_data
     // Set by another thread to stop the run at its next generation boundary (ens_stop). Not owned.
     const std::atomic<bool>* stop = nullptr;

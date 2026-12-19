@@ -67,6 +67,7 @@ std::vector<KeyDef> make_table() {
         I("run.resume_max_generations", 10000, 1),
         I("run.max_rhs_evals", 0, 0),
         B("run.reduce", false),
+        I("run.extra_generations", 0, 0),
         I("population.size", 50, 2),
         S("init.mode", "random", {"random", "seed"}),
         I("init.reactions", 6, 1),

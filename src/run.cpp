@@ -28,6 +28,7 @@ RunSettings run_settings(const Config& c) {
     s.target_niches = static_cast<int>(i64("speciation.target_niches"));
     s.threshold_step = dbl("speciation.threshold_step");
     s.reduce = std::get<bool>(get("run.reduce", KeyType::Bool));
+    s.extra_generations = static_cast<long>(i64("run.extra_generations"));
     s.fitness.sim.rtol = dbl("integrator.rtol");
     s.fitness.sim.atol = dbl("integrator.atol");
     s.fitness.sim.max_steps = static_cast<long>(i64("integrator.max_steps"));
@@ -214,6 +215,7 @@ RunResult run_single(const MutationContext& ctx, const FitnessData& data, const 
     std::vector<Niche> niches;
     int next_niche = 0;
     double distance = st.distance_threshold;
+    long first_below = -1;  // generation in which the best model first fell below the threshold
     for (long gen = 0;; ++gen) {
         if (st.data_at) {  // new data: re-evaluate the whole population before going on (spec section 8)
             const FitnessData* nd = st.data_at(gen);
@@ -252,7 +254,11 @@ RunResult run_single(const MutationContext& ctx, const FitnessData& data, const 
 
         const bool over_budget = st.max_rhs_evals > 0 && stats.rhs_evals > st.max_rhs_evals;
         const bool stopped = st.stop && st.stop->load(std::memory_order_relaxed);
-        if (f[best] < st.threshold || gen >= st.max_generations || over_budget || stopped) {
+        if (f[best] < st.threshold && first_below < 0) first_below = gen;
+        // New data can lift the best model back above the threshold; the extra generations then start again.
+        if (!(f[best] < st.threshold)) first_below = -1;
+        const bool done = first_below >= 0 && gen - first_below >= st.extra_generations;
+        if (done || gen >= st.max_generations || over_budget || stopped) {
             // Converged: of the models below the threshold, the member is the one selection prefers (lowest
             // penalized score), so with a size penalty the simplest model that fits wins. Without a penalty
             // that is the model with the lowest F.

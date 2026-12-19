@@ -32,6 +32,7 @@ const std::vector<Expected> kSpecKeys = {
     {"run.resume_max_generations", T::Int, 10000, nullptr},  // = run.max_generations
     {"run.max_rhs_evals", T::Int, 0, nullptr},  // not in the spec (README)
     {"run.reduce", T::Bool, 0, nullptr},  // not in the spec (README)
+    {"run.extra_generations", T::Int, 0, nullptr},  // not in the spec (README)
     {"population.size", T::Int, 50, nullptr},  // spec 100, lowered for R2 (README)
     {"init.mode", T::String, 0, "random"},
     {"init.reactions", T::Int, 6, nullptr},

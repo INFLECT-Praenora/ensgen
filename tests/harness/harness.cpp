@@ -248,6 +248,24 @@ double jaccard(const std::set<std::string>& a, const std::set<std::string>& b) {
 // Best Jaccard indices (structure, topology) over every way of naming the member's hidden species after the
 // truth's: each hidden species of the truth goes to a distinct hidden species of the member in the same
 // compartment, or to none (EnsGen names new hidden species H<k>, so ids alone never match).
+// One line per member for the report: each reaction as template(consumed -> produced | rate-law-only species),
+// with its multipliers as [template species].
+std::string describe(const Model& m) {
+    std::string out;
+    auto name = [&](int s) { return m.species[static_cast<size_t>(s)].id; };
+    for (const auto& r : m.reactions) {
+        if (!out.empty()) out += "; ";
+        out += r.origin + "(";
+        for (size_t k = 0; k < r.consumed.size(); ++k) out += (k ? "+" : "") + name(r.consumed[k].species);
+        out += "->";
+        for (size_t k = 0; k < r.produced.size(); ++k) out += (k ? "+" : "") + name(r.produced[k].species);
+        for (int x : r.influencing) out += "|" + name(x);
+        out += ")";
+        for (const auto& x : r.multipliers) out += "[" + x.origin + " " + name(x.species) + "]";
+    }
+    return out;
+}
+
 std::pair<double, double> overlap(const Model& truth, const Model& m) {
     std::vector<int> th, mh;
     for (size_t i = 0; i < truth.species.size(); ++i)
@@ -469,7 +487,7 @@ Outcome run(const Scenario& sc, int threads_override, int rep) {
         members << (i ? ",\n" : "") << "    {\"index\": " << i << ", \"fitness\": " << num(f)
                 << ", \"forecast_ok\": " << (sim_ok ? "true" : "false")
                 << ", \"reactions\": " << m.reactions.size() << ", \"structure_jaccard\": " << num(js)
-                << ", \"topology_jaccard\": " << num(jt) << "}";
+                << ", \"topology_jaccard\": " << num(jt) << ", \"structure\": \"" << describe(m) << "\"}";
     }
     out.members = n;
     out.struct_sum = mean_struct;
