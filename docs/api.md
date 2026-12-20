@@ -328,6 +328,10 @@ int ens_push_data(ens_handle* h, const ens_timeseries* ts);
 Copies the data into the handle's data store as a new data version and returns at once; the work happens on
 EnsGen's threads.
 
+The members are continuous ODEs without events, so data with jumps (for example from a model whose events reset a
+species) can't be fitted: no member converges, and the ensemble stops after `ensemble.max_failed_runs` failed runs
+(with 0, it never stops).
+
 - A point at a new time is added; a point at a time already in the store replaces that species' value (and sigma).
   A missing point leaves an existing value in place. Within one push a repeated time: the later row wins.
 - **The first push starts the run** (CONFIGURING to RUNNING). It first checks the setup: a library loaded, a

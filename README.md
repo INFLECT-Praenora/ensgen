@@ -4,6 +4,12 @@ EnsGen is an evolutionary ensemble generator: a C++17 library with a C API that 
 fitted to time-series data. It builds models from a process library, a file of reaction processes made by
 [plbuild](https://github.com/INFLECT-Praenora/plbuild). EnsGen depends only on that file, not on plbuild itself.
 
+**What EnsGen can fit.** The models are continuous ODEs built from the library's processes, with no events or
+discontinuities. Data made by a model with events, such as a reset when a species falls below a level, has jumps that
+no member can follow: no member converges, and the ensemble stops after `ensemble.max_failed_runs` failed runs (100 by
+default; 0 never stops). To fit such data, remove the events from the model that generates it. (Found when
+integrating with [praenora-prototype-2701](https://github.com/INFLECT-Praenora/praenora-prototype-2701), its finding 9.)
+
 **Using EnsGen from a program:** see [docs/api.md](docs/api.md), the C API reference, and
 [examples/host.c](examples/host.c), an example host program.
 
