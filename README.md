@@ -579,7 +579,8 @@ in CTest, and R3 fails there.
 
 ## Integration release (M10, in progress)
 
-- **Version.** 1.0.0, set once in `include/ensgen.h` (`ENSGEN_VERSION_MAJOR/MINOR/PATCH/STRING`); CMake reads it
+- **Version.** 1.1.0 (1.0.0 was the first release, 2026-12-19; 1.1.0 adds `ens_get_member_parameters`), set once in
+  `include/ensgen.h` (`ENSGEN_VERSION_MAJOR/MINOR/PATCH/STRING`); CMake reads it
   from there, and `ens_version()` returns it (unit test and C ABI check compare the two). The shared library's
   soname is `libensgen.so.1` (`libensgen.1.dylib`). Within major version 1 the ABI only grows.
 - **Install.** `cmake --install` puts the header, the shared library, a CMake package (`find_package(ensgen)`,

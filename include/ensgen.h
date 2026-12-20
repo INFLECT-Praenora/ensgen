@@ -7,7 +7,8 @@
  * Rules:
  *  - Input arrays and strings are copied before the call returns; the caller may free them at once.
  *  - Strings are UTF-8.
- *  - Memory returned by EnsGen (ens_get_string, ens_export_member_antimony) is freed with ens_free.
+ *  - Memory returned by EnsGen (ens_get_string, ens_export_member_antimony, ens_get_member_parameters) is freed
+ *    with ens_free.
  *  - On failure, ens_last_error gives a message for the calling thread. It stays valid until the
  *    next EnsGen call on the same thread.
  */
@@ -19,9 +20,9 @@
 /* Version of this header. ens_version() returns the library's version as "MAJOR.MINOR.PATCH"; a host can compare
  * it with ENSGEN_VERSION_STRING to detect a header/library mismatch. CMake reads the version from these lines. */
 #define ENSGEN_VERSION_MAJOR 1
-#define ENSGEN_VERSION_MINOR 0
+#define ENSGEN_VERSION_MINOR 1
 #define ENSGEN_VERSION_PATCH 0
-#define ENSGEN_VERSION_STRING "1.0.0"
+#define ENSGEN_VERSION_STRING "1.1.0"
 
 /* Symbol visibility. Define ENSGEN_STATIC when linking the static library. */
 #if defined(ENSGEN_STATIC)
@@ -116,6 +117,8 @@ ENSGEN_API int ens_stop(ens_handle* h);
 ENSGEN_API int ens_get_member_count(ens_handle* h, int* n);
 ENSGEN_API int ens_get_member_fitness(ens_handle* h, int i, double* f);
 ENSGEN_API int ens_export_member_antimony(ens_handle* h, int i, char** text);   /* ens_free */
+/* since 1.1.0: the member's parameters, in the order of its export; ens_free *names (one block) and *values */
+ENSGEN_API int ens_get_member_parameters(ens_handle* h, int i, int* n, char*** names, double** values);
 ENSGEN_API int ens_simulate_member(ens_handle* h, int i,
                                    int n_times, const double* times,
                                    int n_species, const char** species,

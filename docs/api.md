@@ -1,6 +1,6 @@
 # EnsGen C API reference
 
-Version 1.0.0. Everything a host program uses is in one header, `ensgen.h`. It is C (C99) with C linkage, opaque
+Version 1.1.0. Everything a host program uses is in one header, `ensgen.h`. It is C (C99) with C linkage, opaque
 handles and integer status codes, and no C++ exception crosses it. `examples/host.c` walks through the whole
 lifecycle. The build test `api_docs` checks that every function and type in the header has a section here, and the
 unit tests check that every configuration key is in the table at the end.
@@ -13,7 +13,7 @@ unit tests check that every configuration key is in the table at the end.
 - [Data](#data): `ens_data_request`, `ens_timeseries`, `ens_get_data_request`, `ens_push_data`
 - [Run control](#run-control): `ens_status`, `ens_get_status`, `ens_wait`, `ens_stop`
 - [Results](#results): `ens_get_member_count`, `ens_get_member_fitness`, `ens_export_member_antimony`,
-  `ens_simulate_member`
+  `ens_get_member_parameters`, `ens_simulate_member`
 - [Configuration keys](#configuration-keys)
 
 ## Using the library
@@ -68,7 +68,8 @@ major version, and the CMake package accepts any version with the requested majo
 - **Threads.** Every function may be called from any thread. Calls on one handle are serialized by a lock inside it.
   `ens_wait` and `ens_stop` wait without holding that lock, so other threads can read the status meanwhile.
 - **Memory.** Input arrays and strings are copied before the call returns; the caller may free them at once.
-  Strings returned through `char**` (`ens_get_string`, `ens_export_member_antimony`) are freed with `ens_free`.
+  Strings returned through `char**` (`ens_get_string`, `ens_export_member_antimony`) and the arrays of
+  `ens_get_member_parameters` are freed with `ens_free`.
   Pointers inside an `ens_data_request` belong to the handle.
 - **Strings** are UTF-8 and NUL-terminated.
 - **Names.** Compartment names and the entity part of a species id are identifiers (letter or `_`, then letters,
@@ -111,7 +112,8 @@ void ens_destroy(ens_handle* h);
 
 Stops the workers (waiting at most about one generation), then frees the handle and everything it owns, including
 the members. Pointers obtained from the handle (`ens_data_request.species`, `ens_last_error`) become invalid; strings
-already returned by `ens_get_string` or `ens_export_member_antimony` stay valid until `ens_free`. NULL is ignored. No
+and arrays already returned by `ens_get_string`, `ens_export_member_antimony` or `ens_get_member_parameters` stay
+valid until `ens_free`. NULL is ignored. No
 other call on `h` may run at the same time or follow.
 
 ### `ens_last_error`
@@ -130,7 +132,8 @@ string stays valid until the same thread's next EnsGen call.
 void ens_free(void* p);
 ```
 
-Frees a string returned by `ens_get_string` or `ens_export_member_antimony`. NULL is ignored.
+Frees a string or array returned by `ens_get_string`, `ens_export_member_antimony` or `ens_get_member_parameters`.
+NULL is ignored.
 
 ## Configuration
 
@@ -445,6 +448,27 @@ slot, attempt, data version, fitness and start time; then compartments, species 
 at the values fitted to the data), reactions with explicit rate laws, and parameters. `// @...` comments carry the
 library information, so the text can be passed back to `ens_add_seed_model`. Errors as for
 `ens_get_member_fitness`.
+
+### `ens_get_member_parameters`
+
+```c
+int ens_get_member_parameters(ens_handle* h, int i, int* n, char*** names, double** values);
+```
+
+Since 1.1.0. Gives member `i`'s `*n` parameters: their names in `*names` and their values in `*values`, in the order
+and with the names of the Parameters section of `ens_export_member_antimony`. The values are the member's exact
+doubles. `*names` is one block, the array and the strings it points to, so free it with one `ens_free`; free
+`*values` with `ens_free` too. A member without parameters gives `*n = 0` and NULL arrays. On an error the outputs are
+0 and NULL. `ENS_ERR_ARG` for a NULL output pointer; otherwise errors as for `ens_get_member_fitness`.
+
+```c
+int n; char** names; double* values;
+if (ens_get_member_parameters(h, 0, &n, &names, &values) == ENS_OK) {
+    for (int k = 0; k < n; ++k) printf("%s = %.17g\n", names[k], values[k]);
+    ens_free(names);
+    ens_free(values);
+}
+```
 
 ### `ens_simulate_member`
 

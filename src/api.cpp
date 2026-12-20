@@ -520,6 +520,42 @@ int ens_export_member_antimony(ens_handle* h, int i, char** text) {
     });
 }
 
+int ens_get_member_parameters(ens_handle* h, int i, int* n, char*** names, double** values) {
+    const char* fn = "ens_get_member_parameters";
+    return guarded(h, fn, [&]() -> int {
+        if (!n || !names || !values) return fail(h, ENS_ERR_ARG, std::string(fn) + ": output pointer is NULL");
+        *n = 0;
+        *names = nullptr;
+        *values = nullptr;
+        ensgen::Member m;
+        if (int rc = member(h, fn, i, m)) return rc;
+        const size_t count = m.model.params.size();
+        if (count == 0) return ENS_OK;
+        // One block for the names: the pointer array, then the strings it points to, so one ens_free releases it.
+        size_t bytes = count * sizeof(char*);
+        for (const auto& p : m.model.params) bytes += p.name.size() + 1;
+        char** block = static_cast<char**>(std::malloc(bytes));
+        if (!block) throw std::bad_alloc();
+        double* vals = static_cast<double*>(std::malloc(count * sizeof(double)));
+        if (!vals) {
+            std::free(block);
+            throw std::bad_alloc();
+        }
+        char* text = reinterpret_cast<char*>(block + count);
+        for (size_t k = 0; k < count; ++k) {
+            const std::string& name = m.model.params[k].name;
+            std::memcpy(text, name.c_str(), name.size() + 1);
+            block[k] = text;
+            text += name.size() + 1;
+            vals[k] = m.model.param_values[k];
+        }
+        *n = static_cast<int>(count);
+        *names = block;
+        *values = vals;
+        return ENS_OK;
+    });
+}
+
 int ens_simulate_member(ens_handle* h, int i, int n_times, const double* times, int n_species, const char** species,
                         double* out) {
     const char* fn = "ens_simulate_member";

@@ -55,6 +55,11 @@ TEST_CASE("run control before the first push") {
     CHECK(std::strstr(ens_last_error(h), "no data has been pushed") != nullptr);
     double f = 0;
     CHECK(ens_get_member_fitness(h, 0, &f) == ENS_ERR_STATE);
+    char** names = nullptr;
+    double* values = nullptr;
+    CHECK(ens_get_member_parameters(h, 0, &n, &names, &values) == ENS_ERR_STATE);
+    CHECK(names == nullptr);
+    CHECK(values == nullptr);
     ens_destroy(h);
 }
 

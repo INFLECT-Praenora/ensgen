@@ -27,7 +27,7 @@ int main(void) {
         (any_fn)ens_load_process_library_string, (any_fn)ens_add_seed_model, (any_fn)ens_get_data_request,
         (any_fn)ens_push_data, (any_fn)ens_get_status, (any_fn)ens_wait, (any_fn)ens_stop,
         (any_fn)ens_get_member_count, (any_fn)ens_get_member_fitness, (any_fn)ens_export_member_antimony,
-        (any_fn)ens_simulate_member,
+        (any_fn)ens_simulate_member, (any_fn)ens_get_member_parameters,
     };
     ens_handle* h;
     int64_t n = 0;

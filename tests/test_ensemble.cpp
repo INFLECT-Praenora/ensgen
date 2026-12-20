@@ -163,6 +163,31 @@ TEST_CASE("an ensemble produces ensemble.size members, each below fitness.thresh
     CHECK(t.find("data version 1;") != std::string::npos);
     Model back;
     CHECK(import_antimony(t, "member", back).ok());
+
+    // The member's parameters are the export's: the same names and exact values (the export writes values that read
+    // back exactly), in the order of its Parameters section. Importing reorders them, so values are matched by name.
+    int np = -1;
+    char** names = nullptr;
+    double* values = nullptr;
+    REQUIRE(ens_get_member_parameters(h, 1, &np, &names, &values) == ENS_OK);
+    REQUIRE(np == static_cast<int>(back.params.size()));
+    REQUIRE(np > 0);
+    size_t last = t.find("// Parameters.");
+    REQUIRE(last != std::string::npos);
+    for (int k = 0; k < np; ++k) {
+        const std::string name = names[k];
+        size_t j = 0;
+        while (j < back.params.size() && back.params[j].name != name) ++j;
+        REQUIRE(j < back.params.size());
+        CHECK(values[k] == back.param_values[j]);
+        const size_t at = t.find("\n  " + name + " = ", last);
+        CHECK(at != std::string::npos);
+        last = at;
+    }
+    ens_free(names);
+    ens_free(values);
+    CHECK(ens_get_member_parameters(h, 4, &np, &names, &values) == ENS_ERR_ARG);
+    CHECK(ens_get_member_parameters(h, 1, nullptr, &names, &values) == ENS_ERR_ARG);
     ens_destroy(h);
 }
 
