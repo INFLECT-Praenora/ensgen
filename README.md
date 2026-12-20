@@ -30,8 +30,8 @@ changes as we learn what works.
 | M6 | Speciation, full run (the spec's optional Levenberg–Marquardt dropped 2026-12-03) | done: R2 throughput confirmed on the reference machine on 2026-12-17, 19.8 and 18.2 s per usable model on the two seed sets, 48/48 converged (target 20 s; see below) |
 | M7 | Ensemble manager and threading | done except the 10x scaling on 16 cores, which needs a 16-core machine (the i7-9700 has 8); ThreadSanitizer and AddressSanitizer pass in CI since 2026-12-17 |
 | M8 | Streaming data and the two-threshold lifecycle | done; ThreadSanitizer passes on the streaming tests in CI (2026-12-17) |
-| M9 | Test harness, reference problems, forecast evaluation | in progress: harness done and R1-R5 run, each reproduced exactly with `--repeat 2`; R1 calibration met; R3 not met (0.64, members stop at their first barely fitting model; see below) |
-| M10 | Integration release and WebAssembly build | in progress: version 1.0.0, install with CMake package, API reference, example host, release workflow; CI passes on all jobs including Emscripten; the tagged release is still to come (see below) |
+| M9 | Test harness, reference problems, forecast evaluation | done: harness done and R1-R5 run, each reproduced exactly with `--repeat 2`; R1 and R3 calibration met (R3 0.79 over 20 repeats, 2026-12-19; see below) |
+| M10 | Integration release and WebAssembly build | done: install with CMake package, API reference, example host, release workflow; CI passes on all jobs including Emscripten; [v1.0.0](https://github.com/INFLECT-Praenora/ensgen/releases/tag/v1.0.0) released 2026-12-19 |
 
 Every API function is implemented.
 
@@ -497,7 +497,7 @@ throughput). The spec's 10x on 16 cores has to be measured on the reference mach
 limit, `ens_stop` and `ens_destroy` while runs are active. MinGW has neither sanitizer, so these run only in CI.
 Both first ran on 2026-12-17 (before that, every Clang job stopped at a compile error; see M10) and pass.
 
-## Test harness (M9, in progress)
+## Test harness (M9)
 
 `ensgen_harness SCENARIO [--out DIR] [--repeat N] [--threads N]` (`tests/harness/harness.cpp`; the scenario format
 is described at the top of that file). It simulates the ground truth, adds seeded Gaussian noise, pushes the data
@@ -572,12 +572,32 @@ PIT is still skewed, so `r3.scn` is unchanged and R3 stays open. The 2-repeat 0.
 MinGW build. Runs are reproducible on one platform but not across compilers, because the math libraries differ in
 the last bits. With MSVC the same two repeats give 0.65.
 
-Still to do for M9: decide how R3's ensemble should represent every acceptable model, for example keep a run going
-for some generations after it first crosses the threshold, or take the best model of that window rather than the
-first. The R2, R4 and R5 scenarios need expected ranges once that is settled. `-DENSGEN_SCENARIOS=ON` registers R1-R5
-in CTest, and R3 fails there.
+**R3 is calibrated: 20 repeats (2026-12-19).** The 5-repeat figure above was too few repeats to tell. Coverage per
+repeat ranges from 0.3 to 1.0, so 5 repeats pooled have a standard error of about 0.09. `r3.scn` now has
+`replicates = 20` and `timeout_s = 1800`, with its settings otherwise unchanged:
 
-## Integration release (M10, in progress)
+| Seeds (noise / rng) | Repeats | Coverage 80% | Standard error | Truth inside the spread | Failed forecasts | Wall time |
+| --- | --- | --- | --- | --- | --- | --- |
+| 7 / 1 (`r3.scn`; i7-9700, MSVC 2022 Release) | 20 | **0.79** (expected 0.7-0.9: met) | 0.044 | 0.68 | 13 / 400 | 7.3 min |
+| 200 / 200 (other machine) | 20 | 0.77 | 0.044 | | | |
+| 100 / 100 (other machine) | 5 | 0.77 | | | | |
+
+On seeds 7 / 1 the first 5 repeats give exactly the earlier 0.50, 0.80, 0.85, 0.75 and 0.30; the other 15 range
+from 0.4 to 1.0. The PIT histogram still leans low (78, 85, 66, 42, 31, 33, 31, 14, 13, 7), so the members
+over-predict slightly. The members' structures show why: most fit Cyt with logistic growth (A_LOGIST), which levels
+off, and Drug with a reversible exchange with a hidden species and no clearance, which levels off too; few make Cyt
+depend on Drug, as the true model does. On 21 noisy points these mechanisms fit as well as the truth, so the data
+can't tell them apart; it is not a bug.
+
+**`run.extra_generations` (in 1.0.0, off by default) is experimental.** It keeps a run going for that many
+generations after its best model first falls below the threshold, then picks the member. On R3 it did not help
+(5 repeats each, other machine): 100 generations gave 0.71 and 300 gave 0.68. With `fitness.complexity_weight` 2
+as well it gave 0.84 on seeds 7 / 1 but 0.73 on 100 / 100, and over 20 repeats on 200 / 200 0.81 (standard error
+0.032) against 0.77, at three times the time per member. It stays, since 1.0.0 has it, but the defaults don't use it.
+
+Still to do: run R1, R4 and R5 with 20 repeats as well, and give R2, R4 and R5 expected ranges.
+
+## Integration release (M10)
 
 - **Version.** 1.1.0 (1.0.0 was the first release, 2026-12-19; 1.1.0 adds `ens_get_member_parameters`), set once in
   `include/ensgen.h` (`ENSGEN_VERSION_MAJOR/MINOR/PATCH/STRING`); CMake reads it
@@ -612,7 +632,7 @@ in CTest, and R3 fails there.
 - **CI:** passes on all seven jobs (Linux GCC and Clang, ThreadSanitizer, AddressSanitizer, Windows MSVC, macOS
   Clang, Emscripten under Node.js); the four native build jobs also test the installed library (`m10`, 2026-12-17).
 
-Still to do: the tagged release.
+Released: `v1.0.0` (`72d9c7e`, 2026-12-19), with the packages for Linux, macOS and Windows; `main` holds m6 to m10.
 
 ## Performance baseline (M1)
 

@@ -9,8 +9,8 @@ holdout_points  = 10
 push = 0..10
 push = 11..20 @gen 100
 rng.seed        = 1
-timeout_s       = 900
-replicates      = 5
+timeout_s       = 1800
+replicates      = 20
 ensemble.size   = 20
 # Calibration needs EnsGen's sigma to match the data's noise: at the default (10% of each species' maximum, twice
 # the noise) F < 1 accepted members that miss R3's Cyt decline, and the 80% interval covered 51% of held-out points.
