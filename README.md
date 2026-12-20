@@ -193,6 +193,13 @@ became undefined. On the demo's viral model (100 members, `fitness.rel_sigma` 0.
 `fitness.horizon` 10, all 100 members simulate to t = 30 in libRoadRunner (1 fails at 0), and the run takes 104 s
 instead of 83 s. A host that forecasts should set it to its forecast horizon.
 
+The check runs with EnsGen's own solver tolerances (`integrator.rtol` 1e-4, `integrator.atol` 1e-7 by default). A
+host that simulates the members again with tighter tolerances should give EnsGen the same ones: a very stiff
+member can pass at EnsGen's and fail at the host's. In the Praenora prototype, whose sim-core simulates with
+libRoadRunner at rtol 1e-6 and atol 1e-10, `fitness.horizon` alone left 1 of 100 members failing there (at
+t = 0.35, a reaction rate of about 1e7 at the start); with sim-core's tolerances as well, all 100 ran, in about 97 s
+a run instead of 60 s.
+
 **Changed default: `speciation.distance_threshold` was raised from the spec's 0.3 to 0.7 in M6, then to 1.0 for
 R2 (below).** The distance of spec section 7,
 |Sa △ Sb| / max(|Sa|, |Sb|), runs from 0 to 2 (2 when two models share no reaction), so at 0.3 one differing
@@ -607,7 +614,8 @@ Still to do: run R1, R4 and R5 with 20 repeats as well, and give R2, R4 and R5 e
 
 ## Integration release (M10)
 
-- **Version.** 1.1.0 (1.0.0 was the first release, 2026-12-19; 1.1.0 adds `ens_get_member_parameters`), set once in
+- **Version.** 1.2.0 (1.0.0 was the first release, 2026-12-19; 1.1.0 adds `ens_get_member_parameters`; 1.2.0 adds
+  the configuration key `fitness.horizon`), set once in
   `include/ensgen.h` (`ENSGEN_VERSION_MAJOR/MINOR/PATCH/STRING`); CMake reads it
   from there, and `ens_version()` returns it (unit test and C ABI check compare the two). The shared library's
   soname is `libensgen.so.1` (`libensgen.1.dylib`). Within major version 1 the ABI only grows.

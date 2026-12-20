@@ -1,6 +1,6 @@
 # EnsGen C API reference
 
-Version 1.1.0. Everything a host program uses is in one header, `ensgen.h`. It is C (C99) with C linkage, opaque
+Version 1.2.0. Everything a host program uses is in one header, `ensgen.h`. It is C (C99) with C linkage, opaque
 handles and integer status codes, and no C++ exception crosses it. `examples/host.c` walks through the whole
 lifecycle. The build test `api_docs` checks that every function and type in the header has a section here, and the
 unit tests check that every configuration key is in the table at the end.
@@ -509,7 +509,7 @@ before the first push.
 | `fitness.rel_sigma` | double | 0.1 | > 0 | Default sigma as a fraction of each species' largest \|value\| in the data |
 | `fitness.complexity_weight` | double | 0.01 | >= 0 | Size penalty in selection only (F is reported without it) |
 | `fitness.early_stop` | bool | false |  | Stop simulating a child once its partial F exceeds its parent's |
-| `fitness.horizon` | double | 0 | >= 0 | A model must also simulate this far past the last data time, or it fails (F = +inf). Nothing past the data is scored. Set it to the forecast horizon so no member fails in a forecast; 0 = off |
+| `fitness.horizon` | double | 0 | >= 0 | A model must also simulate this far past the last data time, or it fails (F = +inf). Nothing past the data is scored. Set it to the forecast horizon so no member fails in a forecast; 0 = off. Since 1.2.0. A host that simulates the members with tighter tolerances should also set `integrator.rtol` and `integrator.atol` to its own |
 | `selection.survival_fraction` | double | 0.3 | > 0, <= 1 | Fraction of each niche kept as parents |
 | `selection.elites_per_niche` | int | 1 | >= 0 | Models copied unchanged per niche |
 | `speciation.distance_threshold` | double | 1 | >= 0, <= 2 | Niche distance threshold (start value when `speciation.target_niches` > 0) |
