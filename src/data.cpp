@@ -158,7 +158,13 @@ int simulate_data(const Model& m, const FitnessData& fd, Integrator& integ, cons
     if (opt.observed_from_data)
         for (size_t i = 0; i < n; ++i)
             if (!std::isnan(fd.first[i])) s.y0[static_cast<size_t>(s.index[i])] = fd.first[i];
-    SimResult r = integ.simulate(m, s.y0, fd.t0, fd.times, s.out, opt.sim, on_output);
+    const std::vector<double>* times = &fd.times;
+    if (opt.horizon > 0) {
+        s.times = fd.times;
+        s.times.push_back(fd.times.back() + opt.horizon);
+        times = &s.times;
+    }
+    SimResult r = integ.simulate(m, s.y0, fd.t0, *times, s.out, opt.sim, on_output);
     ++s.stats.simulations;
     s.stats.steps += r.steps;
     s.stats.rhs_evals += r.rhs_evals;
@@ -178,6 +184,7 @@ double fitness(const Model& m, const FitnessData& fd, Integrator& integ, const F
     const double np = static_cast<double>(fd.n_points);
     double sum = 0;
     auto row = [&](size_t k) {
+        if (k >= d.n_times()) return true;  // the fitness.horizon point: it only has to be reached
         for (size_t i = 0; i < n; ++i) {
             size_t a = d.at(k, i);
             if (d.missing[a]) continue;

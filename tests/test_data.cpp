@@ -329,3 +329,35 @@ TEST_CASE("a negative first data value starts the species at 0") {
     CHECK(fd.first[0] == 10);
     CHECK(fd.first[1] == 0);
 }
+
+TEST_CASE("fitness.horizon: a model that fits the data but fails past them gets F = +inf") {
+    // dX/dt = 0.04 X^2 from X = 1: X = 1 / (1 - 0.04 t), which blows up at t = 25, after the data (t = 0 to 20).
+    const char* kBlowup = R"(model m
+  compartment cell = 1
+  species X_cell in cell = 1  // @species X observed 0 0
+  // @reaction A_SYN
+  J1: => X_cell; J1_k*X_cell*X_cell
+  J1_k = 0.04  // @bounds 1e-06 1e+07
+end
+)";
+    Model m;
+    REQUIRE(import_antimony(kBlowup, "blowup", m).ok());
+    std::vector<double> t, v;
+    for (int k = 0; k <= 20; ++k) {
+        t.push_back(k);
+        v.push_back(1 / (1 - 0.04 * k));
+    }
+    DataStore store;
+    REQUIRE(store.set_species({"X_cell"}).ok());
+    REQUIRE(store.push(push({"X_cell"}, t, v)).ok());
+    FitnessData fd = prepare_fitness(store.current(), 0.1);
+    Integrator integ;
+    FitnessScratch s;
+    FitnessOptions o = tight();
+    const double f0 = fitness(m, fd, integ, o, s);
+    CHECK(f0 < 1e-6);  // fits the data
+    o.horizon = 4;      // to t = 24: still before the blow-up
+    CHECK(fitness(m, fd, integ, o, s) == doctest::Approx(f0).epsilon(1e-9));
+    o.horizon = 10;     // to t = 30: past it
+    CHECK(fitness(m, fd, integ, o, s) == std::numeric_limits<double>::infinity());
+}

@@ -73,6 +73,9 @@ FitnessData prepare_fitness(std::shared_ptr<const DataSet> data, double rel_sigm
 struct FitnessOptions {
     SimOptions sim;
     bool observed_from_data = true;  // init.observed_from_data
+    // fitness.horizon (not in the spec): the model must also simulate this far past the last data time, or F is
+    // +inf. Nothing past the data is scored; this keeps out models that fit but fail in a forecast.
+    double horizon = 0;
 };
 
 // Fitness F (spec section 7): mean squared normalized residual over the non-missing points, +inf when the
@@ -95,7 +98,7 @@ struct SimStats {
     }
 };
 struct FitnessScratch {
-    std::vector<double> y0, out;
+    std::vector<double> y0, out, times;
     std::vector<int> index;
     SimStats stats;  // of the simulations run with this scratch
 };

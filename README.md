@@ -185,6 +185,14 @@ counts as usable, and is the same as the spec at threshold 1.
 exceeds the F at the parent cut. Generations are about 3 times faster, but R2 converged in 0 of 12 runs with it
 (8 of 12 without), so it stays off.
 
+**Forecast check (`fitness.horizon`, off by default; 2026-12-19).** A model must also simulate that far past the
+last data time, or its F is +inf; nothing past the data is scored. Without it, a member can fit the data and fail
+in a forecast. In the Praenora demo, 6 of 100 members fitted t = 0 to 20 but failed past t = 23 in libRoadRunner:
+a hidden species decayed to about 0, dipped slightly negative, and a Hill term with a non-integer exponent of it
+became undefined. On the demo's viral model (100 members, `fitness.rel_sigma` 0.03, forecasts to t = 30), with
+`fitness.horizon` 10, all 100 members simulate to t = 30 in libRoadRunner (1 fails at 0), and the run takes 104 s
+instead of 83 s. A host that forecasts should set it to its forecast horizon.
+
 **Changed default: `speciation.distance_threshold` was raised from the spec's 0.3 to 0.7 in M6, then to 1.0 for
 R2 (below).** The distance of spec section 7,
 |Sa △ Sb| / max(|Sa|, |Sb|), runs from 0 to 2 (2 when two models share no reaction), so at 0.3 one differing

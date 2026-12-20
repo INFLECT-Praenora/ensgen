@@ -42,6 +42,7 @@ const std::vector<Expected> kSpecKeys = {
     {"fitness.rel_sigma", T::Double, 0.1, nullptr},
     {"fitness.complexity_weight", T::Double, 0.01, nullptr},  // spec 0 (README)
     {"fitness.early_stop", T::Bool, 0, nullptr},  // not in the spec (README)
+    {"fitness.horizon", T::Double, 0.0, nullptr},  // not in the spec (README)
     {"selection.survival_fraction", T::Double, 0.3, nullptr},
     {"selection.elites_per_niche", T::Int, 1, nullptr},
     {"speciation.distance_threshold", T::Double, 1.0, nullptr},  // spec 0.3, raised in M6 (README)

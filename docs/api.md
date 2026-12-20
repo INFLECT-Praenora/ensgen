@@ -509,6 +509,7 @@ before the first push.
 | `fitness.rel_sigma` | double | 0.1 | > 0 | Default sigma as a fraction of each species' largest \|value\| in the data |
 | `fitness.complexity_weight` | double | 0.01 | >= 0 | Size penalty in selection only (F is reported without it) |
 | `fitness.early_stop` | bool | false |  | Stop simulating a child once its partial F exceeds its parent's |
+| `fitness.horizon` | double | 0 | >= 0 | A model must also simulate this far past the last data time, or it fails (F = +inf). Nothing past the data is scored. Set it to the forecast horizon so no member fails in a forecast; 0 = off |
 | `selection.survival_fraction` | double | 0.3 | > 0, <= 1 | Fraction of each niche kept as parents |
 | `selection.elites_per_niche` | int | 1 | >= 0 | Models copied unchanged per niche |
 | `speciation.distance_threshold` | double | 1 | >= 0, <= 2 | Niche distance threshold (start value when `speciation.target_niches` > 0) |

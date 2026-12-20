@@ -58,6 +58,10 @@ using namespace ensgen;
 
 namespace {
 
+std::string g_members_dir;   // --members DIR
+int g_members_written = 0;   // numbers the files over every replicate and repeat
+void write_file(const std::string& path, const std::string& text);
+
 std::string slurp(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
     if (!f) throw std::runtime_error("cannot read " + path);
@@ -468,6 +472,8 @@ Outcome run(const Scenario& sc, int threads_override, int rep) {
         check(h, ens_get_member_fitness(h, i, &f), "member fitness");
         char* text = nullptr;
         check(h, ens_export_member_antimony(h, i, &text), "export");
+        if (!g_members_dir.empty())  // --members: each member's model, to check it in another simulator
+            write_file(g_members_dir + "/member_" + std::to_string(g_members_written++) + ".ant", text);
         Model m;
         Status s = import_antimony(text, "member", m);
         ens_free(text);
@@ -647,7 +653,7 @@ void write_file(const std::string& path, const std::string& text) {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: ensgen_harness SCENARIO [--out DIR] [--repeat N] [--threads N]\n");
+        std::fprintf(stderr, "usage: ensgen_harness SCENARIO [--out DIR] [--repeat N] [--threads N] [--members DIR]\n");
         return 2;
     }
     std::string out_dir = ".";
@@ -657,6 +663,7 @@ int main(int argc, char** argv) {
         if (a == "--out" && i + 1 < argc) out_dir = argv[++i];
         else if (a == "--repeat" && i + 1 < argc) repeat = std::atoi(argv[++i]);
         else if (a == "--threads" && i + 1 < argc) threads = std::atoi(argv[++i]);
+        else if (a == "--members" && i + 1 < argc) g_members_dir = argv[++i];
         else {
             std::fprintf(stderr, "unknown option %s\n", a.c_str());
             return 2;

@@ -77,6 +77,7 @@ std::vector<KeyDef> make_table() {
         D("fitness.rel_sigma", 0.1, 0.0, true),
         D("fitness.complexity_weight", 0.01, 0.0),
         B("fitness.early_stop", false),
+        D("fitness.horizon", 0.0, 0.0),
         D("selection.survival_fraction", 0.3, 0.0, true, 1.0),
         I("selection.elites_per_niche", 1, 0),
         // Spec default 0.3, raised in M6: the distance runs from 0 to 2, and at 0.3 small models split into

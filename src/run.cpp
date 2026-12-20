@@ -34,6 +34,7 @@ RunSettings run_settings(const Config& c) {
     s.fitness.sim.max_steps = static_cast<long>(i64("integrator.max_steps"));
     s.fitness.sim.max_rhs_evals = static_cast<long>(i64("integrator.max_rhs_evals"));
     s.fitness.observed_from_data = std::get<bool>(get("init.observed_from_data", KeyType::Bool));
+    s.fitness.horizon = std::get<double>(get("fitness.horizon", KeyType::Double));
     return s;
 }
 
