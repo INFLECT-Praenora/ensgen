@@ -7,16 +7,23 @@ before t = 20 and gives flat forecasts. `toy.xml` stays there as a backup.
 
 ## The model
 
-[`viral.xml`](viral.xml) (SBML) is a within-host infection. Virus `x` infects target cells `y`,
-which become infected cells `I` (not observed); infected cells make virus, and virus and infected
-cells are cleared:
+A within-host infection. Virus `x` infects target cells `y`, which become infected cells `I` (not
+observed); infected cells make virus, and virus and infected cells are cleared. The source is
+[`viral.ant`](viral.ant) (Antimony):
 
 ```text
-y -> I     beta*y*x      beta  = 0.04 (drawn per patient)
-  -> x     p*I           p     = 1
-x ->       c*x           c     = 0.5
-I ->       delta*I       delta = 0.12
-x(0) = 0.2, y(0) = 10, I(0) = 0; time in seconds
+J1: y => I; beta*y*x;     // beta  = 0.04 (drawn per patient)
+J2:   => x; p*I;          // p     = 1
+J3: x => ; c*x;           // c     = 0.5
+J4: I => ; delta*I;       // delta = 0.12
+x = 0.2; y = 10; I = 0;   // time in seconds
+```
+
+[`viral.xml`](viral.xml) is the SBML that test-patient-data-gen reads, generated from it. After
+editing `viral.ant`, regenerate it with:
+
+```sh
+python -c "import antimony; antimony.loadAntimonyFile('viral.ant'); open('viral.xml', 'w').write(antimony.getSBMLString('viral'))"
 ```
 
 At t = 20 the viral load is still rising and the target cells still falling. Every process is in

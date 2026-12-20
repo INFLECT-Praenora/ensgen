@@ -1,0 +1,27 @@
+// The Praenora demo model: a within-host infection (target-cell-limited model; Perelson 2002,
+// Baccam et al. 2006). Virus x infects target cells y, which become infected cells I (not
+// observed); infected cells make virus, and virus and infected cells are cleared.
+// The parameter and initial values are ours, chosen so the viral load peaks near the end of the
+// observation window (t = 20 s). This is the source: viral.xml is generated from it (README).
+
+model viral()
+  compartment cell = 1;
+  species x in cell, y in cell, I in cell;
+
+  J1: y => I; beta*y*x;     // infection: target cell -> infected cell (x is not consumed)
+  J2:   => x; p*I;          // infected cells release virus (I is not consumed)
+  J3: x => ; c*x;           // virus clearance
+  J4: I => ; delta*I;       // infected-cell death
+
+  x = 0.2;                  // virus
+  y = 10;                   // target cells
+  I = 0;                    // infected cells (hidden)
+
+  beta = 0.04;              // infection rate; test-patient-data-gen draws it per patient
+  p = 1;                    // virus production per infected cell
+  c = 0.5;                  // virus clearance rate
+  delta = 0.12;             // infected-cell death rate
+  const cell, beta, p, c, delta;
+
+  unit time_unit = second;
+end
