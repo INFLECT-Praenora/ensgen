@@ -22,6 +22,12 @@ x(0) = 0.2, y(0) = 10, I(0) = 0; time in seconds
 At t = 20 the viral load is still rising and the target cells still falling. Every process is in
 ensgen's process library (`A_CONV` with `M_LIN`, `A_SYN` with `M_LIN`, `A_DEG`).
 
+**Source.** The structure is the standard target-cell-limited model of viral dynamics (Perelson, *Nat. Rev.
+Immunol.* 2:28-36, 2002; Baccam et al., *J. Virol.* 80:7590-7599, 2006), in its simplest form, without an eclipse
+phase or target-cell renewal. The parameter values and initial values are not from those papers or from data: we
+chose them so that the viral load peaks near the end of the observation window (t = 20), and the time unit, seconds,
+is the prototype's, not a biological one.
+
 ## Using it in the prototype
 
 1. Put `viral.xml` in `workflow/models/`.
