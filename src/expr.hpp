@@ -43,7 +43,7 @@ struct Node {
     double value = 0;               // Number
     uint32_t index = 0;             // Species, Param: local operand index
     char op = 0;                    // Unary: '-'; Binary: + - * / ^
-    std::string func;               // Call: exp log sqrt pow abs min max
+    std::string func;               // Call: exp log ln sqrt pow abs min max
     std::vector<std::shared_ptr<const Node>> args;  // Unary: 1, Binary: 2, Call: 1 or more
 };
 

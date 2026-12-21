@@ -78,7 +78,7 @@ struct FuncInfo {
     int min_args, max_args;  // max_args < 0: no limit
 };
 const FuncInfo kFuncs[] = {
-    {"exp", 1, 1}, {"log", 1, 1}, {"sqrt", 1, 1}, {"abs", 1, 1},
+    {"exp", 1, 1}, {"log", 1, 1}, {"ln", 1, 1}, {"sqrt", 1, 1}, {"abs", 1, 1},
     {"pow", 2, 2}, {"min", 2, -1}, {"max", 2, -1},
 };
 
@@ -287,7 +287,7 @@ void emit(const Node& n, Program& p) {
                 return;
             }
             emit(*n.args[0], p);
-            Op op = f == "exp" ? Op::Exp : f == "log" ? Op::Log : f == "sqrt" ? Op::Sqrt : Op::Abs;
+            Op op = f == "exp" ? Op::Exp : f == "log" || f == "ln" ? Op::Log : f == "sqrt" ? Op::Sqrt : Op::Abs;
             p.code.push_back({op, 0});
             return;
         }

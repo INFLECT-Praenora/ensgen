@@ -13,13 +13,14 @@ using ensgen::ParseError;
 namespace ref {
 
 // Reference evaluation: the same expressions written as C++. The names match the expression names, and the
-// functions below have the spec's meaning (log is the natural logarithm).
+// functions below have the spec's meaning (log is the natural logarithm, and so is ln, as in Antimony).
 const double S = 2.5, P = 0.75, X = 1.3, Y = 4.2, A = 0.6, I = 3.3;
 const double k = 0.3, k1 = 1.25, k2 = 0.04, Km = 1.7, Vm = 3.1, Keq = 2.4, Kmp = 0.35, h = 2.2, K = 0.9,
              Xmax = 10.0, k0 = 7.5e-3, kd = 0.12;
 
 double exp(double x) { return std::exp(x); }
 double log(double x) { return std::log(x); }
+double ln(double x) { return std::log(x); }
 double sqrt(double x) { return std::sqrt(x); }
 double abs(double x) { return std::fabs(x); }
 double pow(double a, double b) { return std::pow(a, b); }
@@ -58,7 +59,7 @@ const std::vector<Case>& cases() {
         CASE(exp(S)), CASE(exp(-k * X)), CASE(log(S)), CASE(log(S * P)), CASE(sqrt(Y)), CASE(abs(P - S)),
         CASE(abs(S)), CASE(pow(S, P)), CASE(pow(S, -1)), CASE(min(S, P)), CASE(max(S, P)), CASE(min(S, P, X)),
         CASE(max(S, P, Y)), CASE(min(S, max(P, X))), CASE(exp(log(S))), CASE(sqrt(abs(-Y))),
-        CASE(2 * exp(S) + log(P) / sqrt(X)),
+        CASE(2 * exp(S) + log(P) / sqrt(X)), CASE(ln(S)), CASE(ln(2) / k),
         // rate laws of the built-in library (spec section 5) and multipliers (section 4)
         CASE(k0), CASE(kd * X), CASE(k * X), CASE(k1 * X - k2 * Y), CASE(Vm * S / (Km + S)),
         CASE(Vm * (S - P / Keq) / (Km * (1 + S / Km + P / Kmp))), CASE(k * X * (1 - X / Xmax)), CASE(k * X * Y),
