@@ -113,6 +113,7 @@ model's own time scale, a ±10% random spread on one parameter per patient, a lo
 So the demo uses the hand-written viral model: it is still changing when the window ends, its forecasts stay in a
 readable range, and a run takes about 100 s.
 
-Manchanda 2014; the dashed line is the window's end:
+Manchanda 2014; `P` is viral pathogenicity, `D` antiviral immune defense, and the dashed line is the window's end.
+The model, what goes wrong and what could be improved: [`biomd0000000712-manchanda2014.md`](biomd0000000712-manchanda2014.md).
 
 ![Manchanda 2014: one runaway forecast flattens the immunity panel](biomodels_manchanda2014.png)
