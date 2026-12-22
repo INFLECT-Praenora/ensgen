@@ -16,6 +16,12 @@ twice its published value. ensgen then gives 20 models in about 70 seconds, all 
 Red dots: the data. Blue: the 20 models. Dashed black: the published model. The vertical line at 300 minutes is
 the end of the data; to its right are the forecasts. One of the 20 models drifts away after about 450 minutes.
 
+**With `fitness.horizon` 300 (2026-12-22).** The same run, but each model must also simulate to 600 minutes, the end
+of the forecast (as in the Praenora demo). 20 models in 134 seconds, and none drifts away: all 20 still oscillate
+with the published model to 600 minutes.
+
+![20 ensgen models of the repressilator, with the horizon check](repressilator_start_within_2x_horizon.png)
+
 ## What didn't work
 
 No model fit the data within the time shown:
